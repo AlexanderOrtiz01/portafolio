@@ -11,6 +11,8 @@ export interface CorridorCallbacks {
   onEnter(id: RoomId): void;
   onHover?(id: RoomId | null): void;
   onProgress?(t: number): void;
+  /** The camera went into (true) or came back out of (false) the office at the end of the corridor. */
+  onOffice?(inside: boolean): void;
 }
 export interface CorridorOptions {
   /** Text of the sign over the front door. */
@@ -138,6 +140,16 @@ export class Corridor {
   private mode: Mode = 'idle';
   private current: Door | null = null;
   private hovered: Door | null = null;
+  /** The office behind the door at the end of the corridor, built on first visit. */
+  private readonly office = new THREE.Scene();
+  private officeBuilt = false;
+  private officeIn = false;
+  private hoverOffice = false;
+  private endPivot: THREE.Object3D | null = null;
+  private endMat: THREE.MeshBasicMaterial | null = null;
+  private endOpen = 0;
+  private endGlow: THREE.Object3D | null = null;
+  private endHover = 0;
   private tweens: Tween[] = [];
   private seq = 0;
   private raf = 0;
@@ -212,7 +224,7 @@ export class Corridor {
 
     const lastZ = FIRST_DOOR - (Math.max(1, doors.length) - 1) * SPACING;
     this.zMin = lastZ - 1.5;
-    const endZ = lastZ - 8;
+    const endZ = lastZ - 5;
     this.scene.fog = new THREE.Fog(PAPER, 9, Math.abs(endZ - START_Z) + 2);
 
     this.portalRT = new THREE.WebGLRenderTarget(1, 1, { samples: (window.devicePixelRatio || 1) < 1.5 ? 4 : 0, depthBuffer: true });
@@ -496,12 +508,7 @@ export class Corridor {
     this.scene.add(end);
     // the back of the corridor is the facade, built in buildFacade()
 
-    const glow = new THREE.Mesh(
-      new THREE.PlaneGeometry(W * 0.9, H * 0.9),
-      this.basic(this.tex('glow'), { transparent: true, depthWrite: false, fog: false }),
-    );
-    glow.position.set(0, H / 2, endZ + 0.05);
-    this.scene.add(glow);
+    this.buildEndDoor(endZ);
 
     // pencil lines along the corners and the skirting
     const pts: number[] = [];
@@ -880,7 +887,13 @@ export class Corridor {
     if (!d) return;
     const token = ++this.seq;
 
-    if (this.mode === 'inside' && this.current) {
+    if (this.mode === 'inside' && this.officeIn) {
+      this.mode = 'exiting';
+      const from = this.flashMat.opacity;
+      await this.tween(0.35, (k) => this.setFlash(lerp(from, 1, k)));
+      if (token !== this.seq || this.disposed) return;
+      this.outOfOffice();
+    } else if (this.mode === 'inside' && this.current) {
       // already on a balcony: fade to white and step back into the corridor first
       const prev = this.current;
       this.mode = 'exiting';
@@ -959,7 +972,9 @@ export class Corridor {
   }
 
   private async leave(): Promise<void> {
-    if (this.disposed || this.mode !== 'inside' || !this.current) return;
+    if (this.disposed || this.mode !== 'inside') return;
+    if (this.officeIn) return this.leaveOffice();
+    if (!this.current) return;
     const d = this.current;
     const token = ++this.seq;
     this.mode = 'exiting';
@@ -1021,19 +1036,21 @@ export class Corridor {
     }
   }
 
-  private setHovered(target: Door | 'entrance' | null): void {
-    const d = target === 'entrance' ? null : target;
+  private setHovered(target: Door | 'entrance' | 'office' | null): void {
+    const d = target === 'entrance' || target === 'office' ? null : target;
     const ent = target === 'entrance';
-    if (d === this.hovered && ent === this.hoverEntrance) return;
+    const off = target === 'office';
+    if (d === this.hovered && ent === this.hoverEntrance && off === this.hoverOffice) return;
     this.hoverEntrance = ent;
-    this.canvas.style.cursor = d || ent ? 'pointer' : this.dragging ? 'grabbing' : 'grab';
+    this.hoverOffice = off;
+    this.canvas.style.cursor = d || ent || off ? 'pointer' : this.dragging ? 'grabbing' : 'grab';
     if (d === this.hovered) return;
     this.hovered = d;
     this.cb.onHover?.(d ? d.def.id : null);
   }
 
   /** What is under the pointer: a corridor door, the front door, or nothing. */
-  private pick(): Door | 'entrance' | null {
+  private pick(): Door | 'entrance' | 'office' | null {
     const outside = this.camera.position.z > BACK_Z;
     this.raycaster.setFromCamera(this.ndc, this.camera);
     for (const hit of this.raycaster.intersectObjects(this.pickables, false)) {
@@ -1044,13 +1061,202 @@ export class Corridor {
       }
       // from the street the corridor doors sit behind the brick front
       if (outside) continue;
+      if (hit.object.userData.office) return 'office';
       const i = hit.object.userData.doorIndex as number | undefined;
       return i === undefined ? null : (this.doors[i] ?? null);
     }
     return null;
   }
 
-  /** Walk in through the front door. */
+  /** A wooden door in the end wall, with light behind it, that leads into the office. */
+  private buildEndDoor(endZ: number): void {
+    const dw = DOOR_W * 1.1;
+    const glow = new THREE.Mesh(
+      new THREE.PlaneGeometry(dw, DOOR_H),
+      this.basic(this.tex('glow'), { transparent: true, depthWrite: false, fog: false }),
+    );
+    glow.position.set(0, DOOR_H / 2, 0.005);
+    // a warm, lit doorway that only shows once the door swings open
+    const lit = new THREE.Mesh(new THREE.PlaneGeometry(dw, DOOR_H), new THREE.MeshBasicMaterial({ color: 0xfff4dc, fog: false }));
+    lit.position.set(0, DOOR_H / 2, 0);
+    const opening = new THREE.Group();
+    opening.add(lit, glow);
+    opening.position.z = endZ + 0.006;
+    opening.visible = false;
+    this.scene.add(opening);
+    this.endGlow = opening;
+    const pivot = new THREE.Object3D();
+    pivot.position.set(-dw / 2, 0, endZ + 0.03);
+    const g = new THREE.PlaneGeometry(dw, DOOR_H);
+    g.translate(dw / 2, DOOR_H / 2, 0);
+    this.endMat = this.basic(this.tex('door', 60, true), { side: THREE.DoubleSide });
+    const leaf = new THREE.Mesh(g, this.endMat);
+    leaf.userData.office = true;
+    pivot.add(leaf);
+    this.scene.add(pivot);
+    this.pickables.push(leaf);
+    this.endPivot = pivot;
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.1, 0.55),
+      this.basic(this.tex('sign', '</>', 61), { transparent: true, alphaTest: 0.02 }),
+    );
+    sign.position.set(0, DOOR_H + 0.38, endZ + 0.04);
+    this.scene.add(sign);
+    const pts: number[] = [];
+    for (const o of [0, 0.03]) {
+      const x = dw / 2 + o;
+      const z = endZ + 0.035;
+      pts.push(-x, 0, z, -x, DOOR_H + o, z, x, 0, z, x, DOOR_H + o, z, -x, DOOR_H + o, z, x, DOOR_H + o, z);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    this.scene.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x2a2826, transparent: true, opacity: 0.6 })));
+  }
+
+  /** A small pencil-drawn study with a desk and a computer, seen from the chair. */
+  private buildOffice(): void {
+    if (this.officeBuilt) return;
+    this.officeBuilt = true;
+    const o = this.office;
+    o.background = new THREE.Color(PAPER);
+    const RW = 5;
+    const RD = 4.4;
+    const RH = 3;
+    const back = -1.7;
+    const midZ = back + RD / 2;
+    const floor = this.tiled(this.tex('floor'), RW, RD, 2, 2);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, 0, midZ);
+    o.add(floor);
+    const ceil = this.tiled(this.tex('ceiling'), RW, RD, 2, 2);
+    ceil.rotation.x = Math.PI / 2;
+    ceil.position.set(0, RH, midZ);
+    o.add(ceil);
+    const wallTex = this.tex('officeWall');
+    const bw = this.tiled(wallTex, RW, RH, 1.6, 1.6);
+    bw.position.set(0, RH / 2, back);
+    o.add(bw);
+    for (const sgn of [-1, 1]) {
+      const w = this.tiled(wallTex, RD, RH, 1.6, 1.6);
+      w.rotation.y = sgn < 0 ? Math.PI / 2 : -Math.PI / 2;
+      w.position.set((sgn * RW) / 2, RH / 2, midZ);
+      o.add(w);
+    }
+    const wood = new THREE.MeshBasicMaterial({ color: 0xc99a68 });
+    const dark = new THREE.MeshBasicMaterial({ color: 0x3a3632 });
+    const box = (w: number, h: number, d: number, x: number, y: number, z: number, m = wood) => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      b.position.set(x, y, z);
+      o.add(b);
+    };
+    // desk
+    box(2.3, 0.06, 0.85, 0, 0.75, -1.05);
+    for (const x of [-1.08, 1.08]) for (const z of [-1.4, -0.7]) box(0.06, 0.72, 0.06, x, 0.36, z);
+    // monitor on its stand
+    box(0.98, 0.62, 0.05, 0, 1.2, -1.25, dark);
+    box(0.08, 0.3, 0.05, 0, 0.92, -1.29, dark);
+    box(0.36, 0.02, 0.2, 0, 0.79, -1.27, dark);
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.56), this.basic(this.tex('terminal'), { fog: false }));
+    screen.position.set(0, 1.2, -1.222);
+    o.add(screen);
+    const plane = (kind: 'mug' | 'plant' | 'lamp' | 'poster' | 'window' | 'keyboard', w: number, h: number, x: number, y: number, z: number) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), this.basic(this.tex('prop', kind), { transparent: true, alphaTest: 0.02 }));
+      m.position.set(x, y, z);
+      o.add(m);
+      return m;
+    };
+    const kb = plane('keyboard', 0.72, 0.18, 0, 0.785, -0.82);
+    kb.rotation.x = -Math.PI / 2 + 0.25;
+    plane('mug', 0.24, 0.24, 0.72, 0.9, -0.85);
+    plane('lamp', 0.62, 0.62, -0.82, 1.08, -1.15);
+    plane('plant', 1.1, 1.1, 1.85, 0.55, -1.2);
+    plane('poster', 0.85, 0.85, 1.35, 1.95, back + 0.01);
+    plane('window', 1.1, 1.1, -1.4, 1.9, back + 0.01);
+    // pencil lines along the room's corners
+    const pts: number[] = [];
+    for (const x of [-RW / 2, RW / 2]) pts.push(x, 0, back, x, RH, back, x, 0, back, x, 0, back + RD, x, RH, back, x, RH, back + RD);
+    pts.push(-RW / 2, 0, back, RW / 2, 0, back, -RW / 2, RH, back, RW / 2, RH, back);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    o.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x2a2826, transparent: true, opacity: 0.6 })));
+    this.compileQueue.push({ scene: o, target: null });
+  }
+
+  /** Walk to the end of the corridor, open its door and sit down at the computer. */
+  private async goOffice(): Promise<void> {
+    if (this.disposed || this.mode !== 'idle' || !this.interior) return;
+    this.buildOffice();
+    const token = ++this.seq;
+    this.mode = 'walking';
+    this.setHovered(null);
+    const stopZ = this.endZ + 1.7;
+    const fromZ = this.camera.position.z;
+    const fromX = this.camera.position.x;
+    const fromYaw = this.yaw;
+    const fromPitch = this.pitch;
+    const walkStart = this.walked;
+    await this.tween(clamp(0.6 + Math.abs(fromZ - stopZ) * 0.12, 0.8, 2.8), (k) => {
+      const z = lerp(fromZ, stopZ, k);
+      this.walked = walkStart + Math.abs(z - fromZ);
+      this.camera.position.set(lerp(fromX, 0, k), EYE + this.bob(), z);
+      this.yaw = lerp(fromYaw, 0, k);
+      this.pitch = lerp(fromPitch, 0, k);
+      this.reportProgress(z);
+    });
+    if (token !== this.seq || this.disposed) return;
+    this.mode = 'opening';
+    await this.tween(0.75, (k) => (this.endOpen = k), easeOut);
+    if (token !== this.seq || this.disposed) return;
+    await this.tween(0.55, (k) => {
+      this.camera.position.set(0, EYE, lerp(stopZ, this.endZ + 0.3, k));
+      this.setFlash(k);
+    });
+    if (token !== this.seq || this.disposed) return;
+    this.officeIn = true;
+    this.show(this.office);
+    this.yaw = 0;
+    this.pitch = 0;
+    await this.tween(0.6, (k) => {
+      this.camera.position.set(0, EYE - 0.25 * k, lerp(2.4, 1.5, k));
+      this.setFlash(1 - k);
+    });
+    if (token !== this.seq || this.disposed) return;
+    this.setFlash(0);
+    this.mode = 'inside';
+    this.cb.onOffice?.(true);
+  }
+
+  /** Back in the corridor in front of the end door; the screen is white (flash = 1). */
+  private outOfOffice(): void {
+    this.officeIn = false;
+    this.show(this.scene);
+    this.endOpen = 0;
+    this.camera.position.set(0, EYE, this.endZ + 1.7);
+    this.yaw = 0;
+    this.pitch = 0;
+    this.cb.onOffice?.(false);
+  }
+
+  private async leaveOffice(): Promise<void> {
+    const token = ++this.seq;
+    this.mode = 'exiting';
+    const from = this.flashMat.opacity;
+    await this.tween(0.35, (k) => this.setFlash(lerp(from, 1, k)));
+    if (token !== this.seq || this.disposed) return;
+    this.outOfOffice();
+    this.endOpen = 1;
+    await this.tween(0.7, (k) => {
+      this.setFlash(1 - k);
+      this.endOpen = 1 - k;
+    });
+    if (token !== this.seq || this.disposed) return;
+    this.setFlash(0);
+    this.endOpen = 0;
+    this.z = this.camera.position.z;
+    this.targetZ = this.zMin;
+    this.mode = 'idle';
+  }
+
   /** Build the corridor, its doors and the balcony, once. */
   private ensureInterior(): void {
     if (this.interior || this.disposed) return;
@@ -1145,6 +1351,15 @@ export class Corridor {
 
     const hk = 1 - Math.exp(-dt * 10);
     const t = now / 1000;
+    if (this.endPivot && this.endMat) {
+      const target = this.hoverOffice ? 1 : 0;
+      if (Math.abs(target - this.endHover) > 1e-3) busy = true;
+      this.endHover += (target - this.endHover) * hk;
+      // the leaf swings towards the corridor, so it never sinks into the end wall
+      this.endPivot.rotation.y = -(this.endHover * 0.12 + this.endOpen * OPEN_ANGLE);
+      if (this.endGlow) this.endGlow.visible = this.endOpen > 0.01;
+      this.endMat.color.setRGB(1, 1 - 0.05 * this.endHover, 1 - 0.13 * this.endHover);
+    }
     for (const d of this.doors) {
       const target = d === this.hovered ? 1 : 0;
       if (Math.abs(target - d.hover) > 1e-3 || d.hover > 1e-3) busy = true;
@@ -1228,6 +1443,7 @@ export class Corridor {
 
   private onWheel = (e: WheelEvent): void => {
     this.ensureInterior();
+    if (this.mode === 'inside' && this.officeIn && e.deltaY > 0) return void this.leave();
     if (this.mode !== 'idle') return;
     const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
     this.move(-e.deltaY * scale * 0.006);
@@ -1269,10 +1485,13 @@ export class Corridor {
       /* ignore */
     }
     if (e.pointerType !== 'mouse') this.pointerInside = false;
+    // in the office a click stands up and walks back out
+    if (wasClick && this.mode === 'inside' && this.officeIn) return void this.leave();
     if (!wasClick || this.mode !== 'idle') return;
     this.setNdc(e);
     const d = this.pick();
     if (d === 'entrance') this.enter();
+    else if (d === 'office') void this.goOffice();
     else if (d) this.focusDoor(d.def.id);
   };
 
@@ -1289,6 +1508,7 @@ export class Corridor {
 
   private onKey = (e: KeyboardEvent): void => {
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Enter' || /^[wsWS]$/.test(e.key)) this.ensureInterior();
+    if (e.key === 'Escape' && this.mode === 'inside' && this.officeIn) return void this.leave();
     if (this.mode !== 'idle' || e.defaultPrevented) return;
     const el = e.target as HTMLElement | null;
     if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
@@ -1300,6 +1520,7 @@ export class Corridor {
       e.preventDefault();
     } else if (e.key === 'Enter' && el === this.canvas) {
       if (this.hovered) this.focusDoor(this.hovered.def.id);
+      else if (this.hoverOffice) void this.goOffice();
       else if (this.camera.position.z > BACK_Z) this.enter();
     }
   };

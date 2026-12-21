@@ -501,21 +501,18 @@ export function brickTexture(seed = 11): THREE.CanvasTexture {
   const BW = 128;
   const BH = 64;
   const G = 5; // mortar gap
-  // mostly terracotta and ochre, with the odd rose or olive brick
-  const brickColours = [
-    PAL.terracotta, PAL.terracotta, PAL.terracotta, PAL.terracotta, PAL.terracotta,
-    PAL.ochre, PAL.ochre, PAL.ochre, PAL.peach, PAL.rose, PAL.olive,
-  ];
+  // one soft terracotta-beige; bricks differ only slightly in strength, so the wall stays calm
+  const BRICK = '#d9a58a';
   for (let r = 0; r < S / BH; r++) {
     const y = r * BH;
     const off = (r % 2) * (BW / 2);
     for (let k = 0; k <= S / BW; k++) {
       const bx = off + k * BW;
       // decide the brick's look once, draw it at both wrap positions
-      const hex = pick(rng, brickColours);
-      const strength = 0.55 + rng() * 0.25;
-      const dark = rng() < 0.12;
-      const pencilled = rng() < 0.45;
+      const hex = BRICK;
+      const strength = 0.6 + rng() * 0.08;
+      const dark = rng() < 0.05;
+      const pencilled = rng() < 0.3;
       const chips = Math.floor(rng() * 4);
       const s1 = Math.floor(rng() * 100000);
       for (const sx of [bx, bx - S]) {
@@ -527,18 +524,18 @@ export function brickTexture(seed = 11): THREE.CanvasTexture {
         const h = BH - G;
         tint(ctx, r2, x0, y0, w, h, hex, strength);
         // coloured-pencil strokes in a deeper shade, graphite tone for form
-        if (pencilled) colourPencil(ctx, r2, x0 + 3, y0 + 3, w - 6, h - 6, hex, 0.35, 6);
-        tone(ctx, x0, y0, w, h, 'bottom', 0.16);
-        if (dark) crossHatch(ctx, r2, x0 + 3, y0 + 3, w - 6, h - 6, 7, 0.22);
-        // outline: firm on the shadow sides (bottom, right), light on the lit sides
-        pencilLine(ctx, r2, x0, y0 + h, x0 + w, y0 + h, { alpha: 0.75, width: 2, jitter: 0.8, overshoot: 2 });
-        pencilLine(ctx, r2, x0 + w, y0, x0 + w, y0 + h, { alpha: 0.6, width: 1.7, jitter: 0.6, overshoot: 2 });
-        pencilLine(ctx, r2, x0, y0, x0 + w, y0, { alpha: 0.3, width: 1.1, jitter: 0.8, passes: 1 });
-        pencilLine(ctx, r2, x0, y0, x0, y0 + h, { alpha: 0.26, width: 1, jitter: 0.6, passes: 1 });
+        if (pencilled) colourPencil(ctx, r2, x0 + 3, y0 + 3, w - 6, h - 6, hex, 0.18, 6);
+        tone(ctx, x0, y0, w, h, 'bottom', 0.08);
+        if (dark) crossHatch(ctx, r2, x0 + 3, y0 + 3, w - 6, h - 6, 7, 0.1);
+        // outline: soft graphite, a little firmer on the shadow sides
+        pencilLine(ctx, r2, x0, y0 + h, x0 + w, y0 + h, { alpha: 0.42, width: 1.6, jitter: 0.8, overshoot: 2 });
+        pencilLine(ctx, r2, x0 + w, y0, x0 + w, y0 + h, { alpha: 0.34, width: 1.4, jitter: 0.6, overshoot: 2 });
+        pencilLine(ctx, r2, x0, y0, x0 + w, y0, { alpha: 0.18, width: 1, jitter: 0.8, passes: 1 });
+        pencilLine(ctx, r2, x0, y0, x0, y0 + h, { alpha: 0.15, width: 1, jitter: 0.6, passes: 1 });
         // cast shadow into the mortar below
-        hatch(ctx, r2, x0 + 4, y0 + h, w, G + 1, 0.9, 3, 0.45);
+        hatch(ctx, r2, x0 + 4, y0 + h, w, G + 1, 0.9, 3, 0.25);
         for (let d = 0; d < chips; d++) {
-          ctx.fillStyle = `rgba(${GRAPHITE},${0.2 + r2() * 0.25})`;
+          ctx.fillStyle = `rgba(${GRAPHITE},${0.1 + r2() * 0.12})`;
           ctx.beginPath();
           ctx.arc(x0 + 8 + r2() * (w - 16), y0 + 8 + r2() * (h - 16), 0.8 + r2() * 1.8, 0, Math.PI * 2);
           ctx.fill();

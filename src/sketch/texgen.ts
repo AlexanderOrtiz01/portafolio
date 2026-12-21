@@ -20,6 +20,7 @@ import {
   treeTexture,
   windowTexture,
 } from './outdoor';
+import { officePropTexture, officeWallTexture, terminalTexture } from './office';
 
 /** Every texture the sketch world draws, by name, so the worker and the page can ask for them alike. */
 export const GENERATORS = {
@@ -41,6 +42,9 @@ export const GENERATORS = {
   skyline: skylineTexture,
   cloud: cloudTexture,
   sun: sunTexture,
+  officeWall: officeWallTexture,
+  terminal: terminalTexture,
+  prop: officePropTexture,
 } as const;
 
 export type GenName = keyof typeof GENERATORS;
