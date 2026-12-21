@@ -165,6 +165,25 @@ const es: Content = {
       fig: 'Del enlace al QR, y del QR a las estadísticas',
     },
     {
+      name: 'Kubo',
+      logo: 'kubo',
+      kind: 'Proyecto universitario · Cloud',
+      kicker: 'UGB · INFORMÁTICA EN LA NUBE',
+      when: 'OCT. 2026',
+      title: 'Kubo',
+      sub: 'PaaS multi-tenant sobre Kubernetes · Proyecto en equipo de tres',
+      body:
+        'Plataforma como servicio sobre k3s en la que cada cliente despliega su aplicación desde un panel web, sin YAML, kubectl ni SSH, y ve en tiempo real cuánto consume de su plan.',
+      items: [
+        { text: 'Aislamiento por cliente: namespace propio con ResourceQuota (CPU, RAM y almacenamiento), NetworkPolicy y rate limit en Traefik.' },
+        { text: 'Despliegue con Helm a partir de cuatro datos: imagen (enlace o Dockerfile validado por magic bytes), réplicas, variables de entorno y dominio.' },
+        { text: 'Planes básico y premium con tolerancia sobre el plan y alertas de Prometheus; autoescalado con HPA.' },
+        { text: 'Panel en React 19 y Express 5 con sesión segura, contraseñas con scrypt, métricas por namespace y permisos segmentados sin root.' },
+      ],
+      stack: ['Kubernetes (k3s)', 'Helm', 'Traefik', 'Prometheus', 'Grafana', 'React 19', 'Express 5'],
+      fig: 'De los cuatro datos del cliente a su app publicada',
+    },
+    {
       name: 'ElectroDTE',
       logo: 'electrodte',
       kind: 'Proyecto · Escritorio / Web',
@@ -446,6 +465,25 @@ const en: Content = {
       ],
       stack: ['React 19', 'Vite', 'Tailwind CSS', 'Firebase', 'Vitest', 'Vercel'],
       fig: 'From link to QR, and from QR to stats',
+    },
+    {
+      name: 'Kubo',
+      logo: 'kubo',
+      kind: 'University project · Cloud',
+      kicker: 'UGB · CLOUD COMPUTING',
+      when: 'OCT. 2026',
+      title: 'Kubo',
+      sub: 'Multi-tenant PaaS on Kubernetes · Team project of three',
+      body:
+        'A platform as a service on k3s where each client deploys their app from a web panel, with no YAML, kubectl or SSH, and sees in real time how much of their plan they use.',
+      items: [
+        { text: 'Per-client isolation: a dedicated namespace with ResourceQuota (CPU, RAM and storage), NetworkPolicy and Traefik rate limiting.' },
+        { text: 'Helm deployments from four inputs: image (link or Dockerfile checked by magic bytes), replicas, environment variables and domain.' },
+        { text: 'Basic and premium plans with headroom over the plan and Prometheus alerts; autoscaling with HPA.' },
+        { text: 'React 19 and Express 5 panel with secure sessions, scrypt-hashed passwords, per-namespace metrics and least-privilege permissions without root.' },
+      ],
+      stack: ['Kubernetes (k3s)', 'Helm', 'Traefik', 'Prometheus', 'Grafana', 'React 19', 'Express 5'],
+      fig: "From the client's four inputs to a live app",
     },
     {
       name: 'ElectroDTE',
