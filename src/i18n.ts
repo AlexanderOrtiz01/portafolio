@@ -132,10 +132,10 @@ const es: Content = {
     title: 'Construyo software y lo pruebo antes de que falle.',
     sub: 'Desarrollador de Software · QA Analyst · Egresado de Ingeniería en Sistemas',
     body:
-      'Desarrollé, en equipo, una aplicación web institucional para el MINEDUCYT, en prácticas profesionales por convenio universitario, desde el análisis de requerimientos hasta la puesta en producción. Mi experiencia en QA me permite entregar software mantenible y probado.',
+      'Desarrollé, en equipo, una aplicación web institucional para el MINEDUCYT (Ministerio de Educación), en prácticas profesionales por convenio universitario, desde el análisis de requerimientos hasta la puesta en producción. Mi experiencia en QA me permite entregar software mantenible y probado.',
     items: [],
     facts: [
-      ['Reciente', 'MINEDUCYT · Prácticas profesionales'],
+      ['Reciente', 'MINEDUCYT (Ministerio de Educación) · Prácticas profesionales'],
       ['Antes', 'QA en Devlync y Roots'],
       ['Estudios', 'Universidad Gerardo Barrios'],
       ['Idiomas', 'Español nativo · Inglés B1'],
@@ -148,8 +148,8 @@ const es: Content = {
     {
       name: 'QRSuite',
       logo: ['mineducyt', 'qr-suite'],
-      kind: 'MINEDUCYT · Web',
-      kicker: 'MINEDUCYT',
+      kind: 'MINEDUCYT (Ministerio de Educación) · Web',
+      kicker: 'MINEDUCYT (Ministerio de Educación)',
       when: 'JUL. A NOV. 2026',
       title: 'QRSuite',
       sub: 'Ingeniero de Software y QA Analyst · Prácticas profesionales (convenio universitario)',
@@ -339,7 +339,7 @@ const es: Content = {
   back: { thanks: ['¿Construimos algo', 'y lo probamos?'], sign: 'ESCRÍBEME Y LO HABLAMOS' },
   terminal: [
     ['whoami', 'edwin villalta · desarrollador de software y qa analyst'],
-    ['cat reciente.txt', 'mineducyt · prácticas profesionales (jul.–nov. 2026)'],
+    ['cat reciente.txt', 'mineducyt (ministerio de educación) · prácticas profesionales (jul.–nov. 2026)'],
     ['stack --top', 'react · node.js · firebase · postgresql'],
     ['qa --tools', 'selenium · playwright · cypress · jmeter · postman'],
     ['estudios', 'ing. en sistemas informáticos y redes · egresado'],
@@ -434,10 +434,10 @@ const en: Content = {
     title: 'I build software and test it before it breaks.',
     sub: 'Software Developer · QA Analyst · Systems Engineering graduate',
     body:
-      'I built, as part of a team, an institutional web app for MINEDUCYT, as a university-agreement professional internship, from requirements analysis through to production. My years in QA let me ship software that is maintainable and tested.',
+      'I built, as part of a team, an institutional web app for MINEDUCYT (Ministry of Education), as a university-agreement professional internship, from requirements analysis through to production. My years in QA let me ship software that is maintainable and tested.',
     items: [],
     facts: [
-      ['Latest', 'MINEDUCYT · Professional internship'],
+      ['Latest', 'MINEDUCYT (Ministry of Education) · Professional internship'],
       ['Before', 'QA at Devlync and Roots'],
       ['Studies', 'Universidad Gerardo Barrios'],
       ['Languages', 'Spanish native · English B1'],
@@ -450,8 +450,8 @@ const en: Content = {
     {
       name: 'QRSuite',
       logo: ['mineducyt', 'qr-suite'],
-      kind: 'MINEDUCYT · Web',
-      kicker: 'MINEDUCYT',
+      kind: 'MINEDUCYT (Ministry of Education) · Web',
+      kicker: 'MINEDUCYT (Ministry of Education)',
       when: 'JUL TO NOV 2026',
       title: 'QRSuite',
       sub: 'Software Engineer & QA Analyst · Professional internship (university agreement)',
@@ -640,7 +640,7 @@ const en: Content = {
   back: { thanks: ["Let's build something", 'and test it.'], sign: 'DROP ME A LINE' },
   terminal: [
     ['whoami', 'edwin villalta · software developer & qa analyst'],
-    ['cat latest.txt', 'mineducyt · professional internship (jul–nov 2026)'],
+    ['cat latest.txt', 'mineducyt (ministry of education) · professional internship (jul–nov 2026)'],
     ['stack --top', 'react · node.js · firebase · postgresql'],
     ['qa --tools', 'selenium · playwright · cypress · jmeter · postman'],
     ['studies', 'computer systems & network engineering · graduate'],
