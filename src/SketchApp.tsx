@@ -27,6 +27,7 @@ const DOOR_LABELS: Record<Lang, Record<RoomId, string>> = {
 
 const UI_TEXT: Record<Lang, {
   hint: string;
+  office: string;
   doors: string;
   close: string;
   back: string;
@@ -39,6 +40,7 @@ const UI_TEXT: Record<Lang, {
 }> = {
   es: {
     hint: 'Desplázate para caminar por el pasillo · haz clic en una puerta',
+    office: 'Haz clic, desplázate hacia atrás o pulsa Esc para volver al pasillo',
     doors: 'Puertas',
     close: 'Salir de la sala',
     back: 'Volver a la galería',
@@ -51,6 +53,7 @@ const UI_TEXT: Record<Lang, {
   },
   en: {
     hint: 'Scroll to walk down the hallway · click a door',
+    office: 'Click, scroll back or press Esc to return to the hallway',
     doors: 'Doors',
     close: 'Leave the room',
     back: 'Back to the gallery',
@@ -438,8 +441,13 @@ function Room({
 export default function SketchApp() {
   const [lang, setLang] = useState<Lang>(detectLang);
   const [mode, setMode] = useState<'loading' | '3d' | 'flat'>('loading');
+  /** The 3D has drawn its first frames and has faded in over the static poster. */
+  const [ready, setReady] = useState(false);
+  /** Starts the 3D (once); resolves with the corridor, or null when only the flat doors work. */
+  const start3d = useRef<() => Promise<Corridor | null>>(() => Promise.resolve(null));
   const [room, setRoom] = useState<RoomId | null>(null);
   const [hover, setHover] = useState<RoomId | null>(null);
+  const [inOffice, setInOffice] = useState(false);
   const [progress, setProgress] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   /** The page is sliding out; it unmounts when the animation ends. */
@@ -537,6 +545,21 @@ export default function SketchApp() {
       if (document.activeElement instanceof HTMLElement) returnFocus.current = document.activeElement;
       const corridor = corridorRef.current;
       if (!corridor) {
+        // the 3D has not started yet: start it and walk once it is there
+        if (mode === 'loading') {
+          startWalking();
+          void start3d.current().then((c) => {
+            if (c) {
+              c.focusDoor(id);
+              clear(pendingOpen);
+              pendingOpen.current = window.setTimeout(() => {
+                pendingOpen.current = null;
+                openRoom(id);
+              }, prefersReducedMotion() ? 800 : 9000);
+            } else openRoom(id);
+          });
+          return;
+        }
         openRoom(id);
         return;
       }
@@ -555,7 +578,7 @@ export default function SketchApp() {
         openRoom(id);
       }, prefersReducedMotion() ? 800 : 9000);
     },
-    [openRoom, startWalking],
+    [openRoom, startWalking, mode],
   );
 
   /** A click on the canvas while a door is under the pointer starts a walk. */
@@ -563,56 +586,92 @@ export default function SketchApp() {
     if (hoverRef.current && !roomRef.current) startWalking();
   }, [startWalking]);
 
-  // Load the 3D hallway once the page has loaded and the browser is idle, so three.js does not
-  // compete with the first paint; fall back to a flat list of doors.
+  // The first view is a static poster of the street (index.html). The 3D only starts on the first
+  // interaction (a move of the mouse is enough), so three.js never competes with the
+  // first paint or the first input; it fades in over the poster when its first frames are drawn.
   useEffect(() => {
     let cancelled = false;
-    let timer = 0;
-    let idle = 0;
-    const w = window as Window & {
-      requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    const whenIdle = (cb: () => void) => {
-      if (w.requestIdleCallback) idle = w.requestIdleCallback(cb, { timeout: 1500 });
-      else timer = window.setTimeout(cb, 200);
-    };
-    const afterLoad = (cb: () => void) => {
-      if (document.readyState === 'complete') whenIdle(cb);
-      else window.addEventListener('load', () => whenIdle(cb), { once: true });
-    };
-    afterLoad(() => {
-      if (cancelled) return;
-      import('./sketch/Corridor')
+    let started: Promise<Corridor | null> | null = null;
+    let fadeTimer = 0;
+    const events = ['pointerdown', 'pointermove', 'wheel', 'touchstart', 'keydown', 'scroll'] as const;
+    const onFirstInput = () => void start();
+    const unlisten = () => events.forEach((e) => window.removeEventListener(e, onFirstInput));
+
+    const start = (): Promise<Corridor | null> => {
+      if (started) return started;
+      unlisten();
+      started = import('./sketch/Corridor')
         .then(({ Corridor }) => {
-          if (cancelled || !hostRef.current) return;
+          if (cancelled || !hostRef.current) return null;
           try {
-            corridorRef.current = new Corridor(hostRef.current, doorDefs(langRef.current), {
+            const corridor = new Corridor(hostRef.current, doorDefs(langRef.current), {
               onEnter: (id) => openRoom(id, 450),
               onHover: (id) => {
                 hoverRef.current = id;
                 setHover(id);
               },
               onProgress: (p) => setProgress(p),
+              onOffice: (inside) => setInOffice(inside),
             }, { entrance: CONTENT[langRef.current].cover.title });
+            corridorRef.current = corridor;
             setMode('3d');
+            // the street textures are drawn in a worker; give them a moment before the fade
+            fadeTimer = window.setTimeout(() => !cancelled && setReady(true), 1400);
+            return corridor;
           } catch {
             setMode('flat');
+            return null;
           }
         })
         .catch(() => {
           if (!cancelled) setMode('flat');
+          return null;
         });
-    });
+      return started;
+    };
+    start3d.current = start;
+
+    const params = new URLSearchParams(location.search);
+    if (params.has('poster')) {
+      // capturing the poster itself: start at once and show no chrome
+      document.documentElement.classList.add('sk-poster-shot');
+      void start();
+    } else {
+      events.forEach((e) => window.addEventListener(e, onFirstInput, { passive: true, once: true }));
+    }
+
     return () => {
       cancelled = true;
-      clearTimeout(timer);
-      if (idle) w.cancelIdleCallback?.(idle);
+      unlisten();
+      clearTimeout(fadeTimer);
       for (const ref of [pendingOpen, mountTimer, closeTimer, walkTimer]) clear(ref);
       corridorRef.current?.dispose();
       corridorRef.current = null;
     };
   }, [openRoom]);
+
+  // Cross-fade: once the 3D is in, the poster fades out and leaves the page.
+  useEffect(() => {
+    const poster = document.getElementById('sk-poster');
+    if (!poster) return;
+    if (ready || mode === 'flat') {
+      if (mode === 'flat') return; // the flat doors keep the street as their backdrop
+      poster.classList.add('is-gone');
+      const t = window.setTimeout(() => poster.remove(), 900);
+      return () => clearTimeout(t);
+    }
+  }, [ready, mode]);
+
+  // The poster shows the sign in the page's language.
+  useEffect(() => {
+    const img = document.querySelector<HTMLImageElement>('#sk-poster img');
+    const pic = document.getElementById('sk-poster');
+    if (!img || !pic) return;
+    pic.querySelectorAll('source').forEach((src) => {
+      src.srcset = src.srcset.replace(/poster-(es|en)-/, `poster-${lang}-`);
+    });
+    img.src = img.src.replace(/poster-(es|en)-/, `poster-${lang}-`);
+  }, [lang]);
 
   useEffect(() => {
     langRef.current = lang;
@@ -633,7 +692,13 @@ export default function SketchApp() {
   }, [room, menuOpen, closeRoom]);
 
   return (
-    <div className="sk-app" data-mode={mode} data-room={room ?? undefined} data-walking={walking || undefined}>
+    <div
+      className="sk-app"
+      data-mode={mode}
+      data-ready={ready || undefined}
+      data-room={room ?? undefined}
+      data-walking={walking || undefined}
+    >
       <div
         ref={hostRef}
         className="sketch-canvas"
@@ -697,16 +762,16 @@ export default function SketchApp() {
         </nav>
       </header>
 
-      {mode === 'loading' && (
+      {mode === 'loading' && walking && !document.getElementById('sk-poster') && (
         <p className="sk-loading sk-hand" role="status">
           {t.loading}
         </p>
       )}
 
-      {mode === '3d' && !room && (
+      {(mode === '3d' || mode === 'loading') && !room && (
         <>
           <p className="sk-hint" hidden={walking}>
-            {hover ? <strong className="sk-hand">{DOOR_LABELS[lang][hover]}</strong> : t.hint}
+            {inOffice ? t.office : hover ? <strong className="sk-hand">{DOOR_LABELS[lang][hover]}</strong> : t.hint}
           </p>
           <div
             className="sk-progress"

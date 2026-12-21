@@ -1669,3 +1669,8 @@ body {
     transition: none;
   }
 }
+
+/* Capturing the poster: only the drawn street, no page chrome. */
+.sk-poster-shot .sk-app > :not(.sketch-canvas):not(.sk-grain):not(.sk-defs) {
+  display: none !important;
+}

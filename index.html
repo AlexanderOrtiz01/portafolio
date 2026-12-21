@@ -18,10 +18,36 @@
         background: #f3eee3;
         color: #2a2826;
       }
+      /* The street, drawn once and saved as a picture: the first view, until the 3D fades in. */
+      #sk-poster {
+        position: fixed;
+        inset: 0;
+        z-index: 0;
+        pointer-events: none;
+        transition: opacity 0.8s ease;
+      }
+      #sk-poster img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      #sk-poster.is-gone {
+        opacity: 0;
+      }
+      .sk-poster-shot #sk-poster {
+        display: none;
+      }
     </style>
+    <link rel="preload" as="image" href="./poster-es-wide.webp" media="(min-aspect-ratio: 1/1)" fetchpriority="high" />
+    <link rel="preload" as="image" href="./poster-es-tall.webp" media="(max-aspect-ratio: 1/1)" fetchpriority="high" />
   </head>
   <body>
     <div id="root"></div>
+    <picture id="sk-poster">
+      <source media="(max-aspect-ratio: 1/1)" srcset="./poster-es-tall.webp" />
+      <img src="./poster-es-wide.webp" alt="" width="1600" height="900" fetchpriority="high" decoding="async" />
+    </picture>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
