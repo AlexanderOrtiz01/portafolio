@@ -1364,7 +1364,8 @@ export class Corridor {
       const target = d === this.hovered ? 1 : 0;
       if (Math.abs(target - d.hover) > 1e-3 || d.hover > 1e-3) busy = true;
       d.hover += (target - d.hover) * hk;
-      d.pivot.rotation.y = d.baseRot + d.hover * 0.12 + d.open * OPEN_ANGLE;
+      // like the end door, the leaf swings into the corridor, towards whoever opens it
+      d.pivot.rotation.y = d.baseRot - (d.hover * 0.12 + d.open * OPEN_ANGLE);
       const tint = d.hover;
       d.mat.color.setRGB(1, 1 - 0.05 * tint, 1 - 0.13 * tint);
       d.signPivot.rotation.z = this.reduced ? 0 : Math.sin(t * 3 + d.index) * 0.05 * d.hover;
