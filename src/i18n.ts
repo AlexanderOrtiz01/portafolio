@@ -130,7 +130,7 @@ const es: Content = {
     kicker: 'PERFIL',
     when: 'EL SALVADOR',
     title: 'Construyo software y lo pruebo antes de que falle.',
-    sub: 'Desarrollador de Software · QA Analyst · Ingeniería en Sistemas (5.º año)',
+    sub: 'Desarrollador de Software · QA Analyst · Egresado de Ingeniería en Sistemas',
     body:
       'Desarrollé, en equipo, una aplicación web institucional para el MINEDUCYT, en prácticas profesionales por convenio universitario, desde el análisis de requerimientos hasta la puesta en producción. Mi experiencia en QA me permite entregar software mantenible y probado.',
     items: [],
@@ -306,7 +306,7 @@ const es: Content = {
     studies: [
       {
         head: 'Ingeniería en Sistemas Informáticos y Redes',
-        meta: '5.º AÑO · EN CURSO',
+        meta: 'EGRESADO',
         text: 'Universidad Gerardo Barrios',
       },
       {
@@ -342,7 +342,7 @@ const es: Content = {
     ['cat reciente.txt', 'mineducyt · prácticas profesionales (jul.–nov. 2026)'],
     ['stack --top', 'react · node.js · firebase · postgresql'],
     ['qa --tools', 'selenium · playwright · cypress · jmeter · postman'],
-    ['estudios', 'ing. en sistemas informáticos y redes · 5.º año'],
+    ['estudios', 'ing. en sistemas informáticos y redes · egresado'],
   ],
   viz: {
     scan: 'ESCANÉAME',
@@ -432,7 +432,7 @@ const en: Content = {
     kicker: 'PROFILE',
     when: 'EL SALVADOR',
     title: 'I build software and test it before it breaks.',
-    sub: 'Software Developer · QA Analyst · Systems Engineering (5th year)',
+    sub: 'Software Developer · QA Analyst · Systems Engineering graduate',
     body:
       'I built, as part of a team, an institutional web app for MINEDUCYT, as a university-agreement professional internship, from requirements analysis through to production. My years in QA let me ship software that is maintainable and tested.',
     items: [],
@@ -607,7 +607,7 @@ const en: Content = {
     studies: [
       {
         head: 'Computer Systems and Network Engineering',
-        meta: '5TH YEAR · IN PROGRESS',
+        meta: 'GRADUATE',
         text: 'Universidad Gerardo Barrios',
       },
       {
@@ -643,7 +643,7 @@ const en: Content = {
     ['cat latest.txt', 'mineducyt · professional internship (jul–nov 2026)'],
     ['stack --top', 'react · node.js · firebase · postgresql'],
     ['qa --tools', 'selenium · playwright · cypress · jmeter · postman'],
-    ['studies', 'computer systems & network engineering · 5th year'],
+    ['studies', 'computer systems & network engineering · graduate'],
   ],
   viz: {
     scan: 'SCAN ME',
