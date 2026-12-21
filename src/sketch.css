@@ -1,0 +1,1671 @@
+/* Pencil-sketch hallway portfolio: paper, graphite and one wood accent. */
+:root {
+  --paper: #f4f1ea;
+  --paper-2: #ebe6db;
+  --graphite: #2b2b2b;
+  --graphite-soft: #5a5752;
+  --line: rgba(43, 43, 43, 0.75);
+  --faint: rgba(43, 43, 43, 0.18);
+  --wood: #c98b4f;
+  --wood-wash: rgba(201, 139, 79, 0.22);
+  --hand: 'Caveat', 'Comic Sans MS', cursive;
+  --sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+  --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.17  0 0 0 0 0.16  0 0 0 0 0.15  0 0 0 0.09 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  background: var(--paper);
+  color: var(--graphite);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px dashed var(--wood);
+  outline-offset: 3px;
+}
+
+.sk-hand {
+  font-family: var(--hand);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+/* ---------------------------------------------------------------- */
+/* Stage                                                             */
+/* ---------------------------------------------------------------- */
+
+.sk-app {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+}
+
+.sketch-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background: var(--paper);
+}
+
+.sketch-canvas canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  touch-action: none;
+}
+
+.sk-grain {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background-image: var(--grain);
+  mix-blend-mode: multiply;
+  opacity: 0.7;
+}
+
+/* ---------------------------------------------------------------- */
+/* Top bar                                                           */
+/* ---------------------------------------------------------------- */
+
+.sk-top {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem clamp(1rem, 3vw, 2.25rem);
+  pointer-events: none;
+  transition: opacity 0.4s var(--ease);
+}
+
+/* While the camera walks to a door the chrome steps back. */
+.sk-app[data-walking] .sk-top {
+  opacity: 0.45;
+}
+
+.sk-hint[hidden] {
+  display: none;
+}
+
+.sk-top > * {
+  pointer-events: auto;
+}
+
+.sk-brand {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+}
+
+.sk-name {
+  font-size: clamp(1.6rem, 2.6vw, 2.1rem);
+}
+
+.sk-role {
+  font-size: 0.78rem;
+  color: var(--graphite-soft);
+  letter-spacing: 0.02em;
+}
+
+.sk-nav {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.sk-menu-btn,
+.sk-lang button,
+.sk-door-menu button {
+  background: var(--paper);
+  border: 1.5px solid var(--line);
+  border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px;
+  padding: 0.35rem 0.9rem;
+  font-size: 0.9rem;
+  transition: background 0.2s, transform 0.2s var(--ease);
+}
+
+.sk-menu-btn:hover,
+.sk-door-menu button:hover,
+.sk-door-menu button[data-active='true'] {
+  background: var(--wood-wash);
+}
+
+.sk-menu-btn {
+  font-family: var(--hand);
+  font-size: 1.25rem;
+  font-weight: 700;
+  padding: 0.1rem 1rem;
+}
+
+.sk-door-menu {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 0.4rem;
+}
+
+.sk-door-menu button {
+  font-family: var(--hand);
+  font-size: 1.2rem;
+  font-weight: 700;
+  padding: 0.05rem 0.8rem;
+}
+
+.sk-menu-btn {
+  display: none;
+}
+
+.sk-lang {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.sk-lang button {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  padding: 0.3rem 0.55rem;
+}
+
+.sk-lang button[aria-pressed='true'] {
+  background: var(--graphite);
+  color: var(--paper);
+}
+
+/* ---------------------------------------------------------------- */
+/* Hint, progress, loading                                           */
+/* ---------------------------------------------------------------- */
+
+.sk-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 2.4rem;
+  z-index: 10;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.4rem 1.1rem;
+  background: rgba(244, 241, 234, 0.85);
+  border: 1.2px solid var(--faint);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  color: var(--graphite-soft);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: sk-fade-in 0.8s var(--ease) both;
+}
+
+.sk-hint strong {
+  font-size: 1.35rem;
+  color: var(--graphite);
+}
+
+.sk-progress {
+  position: fixed;
+  left: clamp(1rem, 3vw, 2.25rem);
+  right: clamp(1rem, 3vw, 2.25rem);
+  bottom: 1.1rem;
+  z-index: 10;
+  height: 3px;
+  background: var(--faint);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.sk-progress span {
+  display: block;
+  height: 100%;
+  background: var(--graphite);
+  transform-origin: left;
+  transition: transform 0.15s linear;
+}
+
+.sk-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  font-size: 2rem;
+  color: var(--graphite-soft);
+  animation: sk-pulse 1.4s ease-in-out infinite;
+}
+
+/* ---------------------------------------------------------------- */
+/* Flat fallback                                                     */
+/* ---------------------------------------------------------------- */
+
+.sk-flat {
+  position: relative;
+  z-index: 5;
+  height: 100%;
+  overflow-y: auto;
+  padding: 7rem clamp(1rem, 5vw, 4rem) 3rem;
+  text-align: center;
+}
+
+.sk-flat h1 {
+  margin: 0;
+  font-size: clamp(2.4rem, 6vw, 3.6rem);
+}
+
+.sk-flat > p {
+  color: var(--graphite-soft);
+  max-width: 34rem;
+  margin: 0.4rem auto 2.5rem;
+}
+
+.sk-flat-doors {
+  list-style: none;
+  margin: 0 auto;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 1.5rem;
+  max-width: 980px;
+}
+
+.sk-flat-doors button {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 5;
+  display: grid;
+  place-items: center;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 18px, rgba(43, 43, 43, 0.06) 18px 19px),
+    linear-gradient(var(--wood-wash), var(--wood-wash)),
+    var(--paper);
+  border: 2px solid var(--line);
+  border-radius: 6px 4px 2px 2px;
+  box-shadow: 4px 5px 0 -1px var(--faint);
+  transform: rotate(var(--tilt, 0deg));
+  transition: transform 0.3s var(--ease), box-shadow 0.3s var(--ease);
+}
+
+.sk-flat-doors button:hover {
+  transform: rotate(0deg) translateY(-4px);
+  box-shadow: 6px 9px 0 -1px var(--faint);
+}
+
+.sk-flat-doors .sk-hand {
+  font-size: 1.7rem;
+  background: var(--paper);
+  border: 1.5px solid var(--line);
+  padding: 0 0.7rem;
+  border-radius: 3px;
+}
+
+.sk-door-knob {
+  position: absolute;
+  right: 14%;
+  top: 52%;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+  background: var(--paper);
+}
+
+/* ---------------------------------------------------------------- */
+/* Room (sketchbook page)                                            */
+/* ---------------------------------------------------------------- */
+
+.sk-room {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center end;
+  padding: clamp(0.5rem, 3vw, 2.5rem);
+  /* the balcony stays visible on the left; the page sits on the right */
+  background: linear-gradient(90deg, transparent 0 35%, rgba(244, 241, 234, 0.55) 100%);
+  animation: sk-fade-in 0.5s var(--ease) both;
+}
+
+.sk-page {
+  position: relative;
+  width: min(860px, 62vw);
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: clamp(2.2rem, 5vw, 4rem) clamp(1.25rem, 5vw, 4.5rem) clamp(2rem, 4vw, 3.5rem);
+  background:
+    var(--grain),
+    repeating-linear-gradient(180deg, transparent 0 31px, rgba(80, 110, 160, 0.07) 31px 32px),
+    var(--paper);
+  border: 2px solid var(--line);
+  border-radius: 3px 6px 4px 7px / 6px 3px 7px 4px;
+  box-shadow:
+    0 0 0 1px var(--paper),
+    6px 8px 0 -2px var(--paper-2),
+    6px 8px 0 0 var(--faint),
+    0 30px 60px -20px rgba(43, 43, 43, 0.45);
+  animation: sk-page-in 0.6s var(--ease) both;
+}
+
+/* Leaving: the page slides back out to the right, the backdrop fades. */
+.sk-room[data-closing] {
+  animation: sk-fade-out 0.25s ease-in both;
+  pointer-events: none;
+}
+
+.sk-room[data-closing] .sk-page {
+  animation: sk-page-out 0.25s ease-in both;
+}
+
+@media (min-width: 1201px) {
+  .sk-page {
+    width: min(780px, 54vw);
+  }
+}
+
+/* A second, slightly offset pencil outline. */
+.sk-page::before {
+  content: '';
+  position: absolute;
+  inset: 7px 5px 6px 8px;
+  border: 1px solid var(--faint);
+  border-radius: 8px 2px 6px 3px;
+  pointer-events: none;
+}
+
+/* Margin line of a notebook. */
+.sk-page::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: clamp(0.6rem, 2.4vw, 2.2rem);
+  width: 1.5px;
+  background: rgba(201, 80, 80, 0.25);
+  pointer-events: none;
+}
+
+.sk-close {
+  position: sticky;
+  top: 0;
+  float: right;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  margin: -1.2rem -0.8rem 0 1rem;
+  display: grid;
+  place-items: center;
+  background: var(--paper);
+  border: 1.8px solid var(--line);
+  border-radius: 50% 46% 52% 48%;
+  transition: transform 0.25s var(--ease), background 0.2s;
+}
+
+.sk-close:hover {
+  background: var(--wood-wash);
+  transform: rotate(8deg);
+}
+
+.sk-close svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--graphite);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+.sk-room-tag {
+  position: absolute;
+  top: -0.2rem;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-2deg);
+  padding: 0 1rem;
+  font-size: 1.4rem;
+  background: var(--wood);
+  color: var(--paper);
+  border: 1.8px solid var(--graphite);
+  border-radius: 3px;
+}
+
+.sk-room-head {
+  margin-bottom: 1.8rem;
+}
+
+.sk-kicker {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--graphite-soft);
+}
+
+.sk-gap {
+  margin-top: 1.8rem;
+  margin-bottom: 0.6rem;
+}
+
+.sk-room-head h2 {
+  margin: 0.2rem 0 0;
+  font-size: clamp(2.2rem, 5vw, 3.6rem);
+  line-height: 1.02;
+  max-width: 22ch;
+}
+
+.sk-sub {
+  margin: 0.5rem 0 0;
+  color: var(--graphite-soft);
+  max-width: 60ch;
+}
+
+.sk-underline {
+  display: block;
+  width: min(320px, 70%);
+  height: 12px;
+  margin-top: 0.6rem;
+  fill: none;
+  stroke: var(--wood);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.sk-underline path + path {
+  stroke: var(--graphite);
+  stroke-width: 1;
+  opacity: 0.45;
+}
+
+.sk-body {
+  max-width: 62ch;
+  margin: 0 0 1.2rem;
+  font-size: 1.02rem;
+}
+
+/* Items */
+.sk-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.9rem;
+}
+
+.sk-items li {
+  display: flex;
+  gap: 0.8rem;
+  align-items: flex-start;
+  padding-left: 1.4rem;
+  position: relative;
+}
+
+.sk-items li::before {
+  content: '';
+  position: absolute;
+  left: 0.2rem;
+  top: 0.62rem;
+  width: 0.7rem;
+  height: 2px;
+  background: var(--graphite);
+  border-radius: 2px;
+  transform: rotate(-8deg);
+}
+
+.sk-items p {
+  margin: 0;
+}
+
+.sk-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.7rem;
+}
+
+.sk-meta {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  color: var(--graphite-soft);
+}
+
+.sk-logo {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  flex: none;
+  padding: 4px;
+  background: #fff;
+  border: 1.2px solid var(--faint);
+  border-radius: 8px;
+  filter: grayscale(0.25) contrast(1.05);
+}
+
+.sk-chips {
+  list-style: none;
+  margin: 1.4rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.sk-chips li {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  padding: 0.2rem 0.65rem;
+  border: 1.3px solid var(--line);
+  border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px;
+  background: var(--paper);
+}
+
+.sk-fig {
+  margin: 1.5rem 0 0;
+  font-family: var(--hand);
+  font-size: 1.3rem;
+  color: var(--graphite-soft);
+}
+
+/* About */
+.sk-about {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(220px, 1fr);
+  gap: clamp(1.5rem, 4vw, 3.5rem);
+  align-items: start;
+}
+
+.sk-platforms {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.sk-platforms .sk-logo {
+  width: 52px;
+  height: 52px;
+}
+
+.sk-facts {
+  margin: 0;
+  padding: 1.2rem 1.3rem;
+  background: #fbf7e6;
+  border: 1.5px solid var(--line);
+  border-radius: 2px;
+  transform: rotate(1.4deg);
+  box-shadow: 3px 4px 0 -1px var(--faint);
+  position: relative;
+}
+
+.sk-facts::before {
+  /* tape */
+  content: '';
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  width: 90px;
+  height: 22px;
+  transform: translateX(-50%) rotate(-3deg);
+  background: rgba(201, 139, 79, 0.35);
+  border: 1px solid rgba(43, 43, 43, 0.15);
+}
+
+.sk-facts div + div {
+  margin-top: 0.85rem;
+}
+
+.sk-facts dt {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--graphite-soft);
+}
+
+.sk-facts dd {
+  margin: 0.1rem 0 0;
+  font-family: var(--hand);
+  font-size: 1.35rem;
+  line-height: 1.15;
+}
+
+/* Projects gallery */
+.sk-gallery {
+  list-style: none;
+  margin: 0;
+  padding: 0.6rem 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 2rem 1.6rem;
+}
+
+.sk-card {
+  transform: rotate(var(--tilt, 0deg));
+  transition: transform 0.35s var(--ease);
+}
+
+.sk-card:hover,
+.sk-card:focus-within {
+  transform: rotate(0deg) translateY(-4px);
+}
+
+.sk-card-btn {
+  position: relative;
+  width: 100%;
+  min-height: 210px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+  padding: 1.6rem 1.1rem 1.1rem;
+  text-align: left;
+  background: #fffdf7;
+  border: 1.5px solid var(--line);
+  border-radius: 2px;
+  box-shadow: 4px 6px 0 -1px var(--faint);
+}
+
+.sk-card-btn:hover {
+  background: #fffaf0;
+}
+
+.sk-pin {
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  width: 16px;
+  height: 16px;
+  margin-left: -8px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #e3b07d, var(--wood) 60%, #8a5a2e);
+  border: 1.5px solid var(--graphite);
+}
+
+.sk-card-logos {
+  display: flex;
+  gap: 0.4rem;
+  min-height: 40px;
+}
+
+.sk-card-kind,
+.sk-card-when {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  color: var(--graphite-soft);
+}
+
+.sk-card-when {
+  margin-top: auto;
+  padding-top: 0.5rem;
+}
+
+.sk-card-name {
+  font-size: 1.9rem;
+  line-height: 1;
+}
+
+.sk-card-sub {
+  font-size: 0.88rem;
+  color: var(--graphite-soft);
+}
+
+.sk-note {
+  animation: sk-fade-in 0.35s var(--ease) both;
+}
+
+.sk-link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  margin-bottom: 1.2rem;
+  font-family: var(--hand);
+  font-size: 1.3rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: var(--wood);
+  text-underline-offset: 4px;
+}
+
+.sk-note-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.5rem;
+  margin-bottom: 1.2rem;
+}
+
+.sk-note-head h3 {
+  margin: 0.1rem 0 0;
+  font-size: clamp(2rem, 4.5vw, 3rem);
+  line-height: 1;
+}
+
+.sk-note-logos {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.sk-note-logos .sk-logo {
+  width: 64px;
+  height: 64px;
+}
+
+/* Skills */
+.sk-groups {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 1.3rem;
+}
+
+.sk-groups li {
+  padding: 1rem 1.1rem;
+  border: 1.5px dashed var(--line);
+  border-radius: 6px 3px 7px 4px;
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.sk-groups h3 {
+  margin: 0 0 0.3rem;
+  font-size: 1.55rem;
+  line-height: 1.1;
+}
+
+.sk-groups p {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+/* Education */
+.sk-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2rem;
+}
+
+/* Contact */
+.sk-contact {
+  margin: 0;
+  display: grid;
+  gap: 1rem;
+}
+
+.sk-contact dt {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  color: var(--graphite-soft);
+}
+
+.sk-contact dd {
+  margin: 0.1rem 0 0;
+  font-size: 1.1rem;
+  word-break: break-word;
+}
+
+.sk-contact a {
+  text-decoration: underline;
+  text-decoration-color: var(--wood);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+.sk-thanks {
+  margin: 2.5rem 0 0.6rem;
+  font-size: clamp(2rem, 5vw, 3rem);
+  line-height: 1.05;
+}
+
+.sk-thanks span {
+  display: block;
+}
+
+/* ---------------------------------------------------------------- */
+/* Motion                                                            */
+/* ---------------------------------------------------------------- */
+
+@keyframes sk-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* A sketchbook page placed on the table from the right. */
+@keyframes sk-page-in {
+  from {
+    opacity: 0;
+    transform: translateX(min(60vw, 520px)) rotate(4deg);
+  }
+  60% {
+    opacity: 1;
+  }
+}
+
+@keyframes sk-page-out {
+  to {
+    opacity: 0;
+    transform: translateX(min(50vw, 420px)) rotate(3deg);
+  }
+}
+
+@keyframes sk-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes sk-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* Small screens                                                     */
+/* ---------------------------------------------------------------- */
+
+@media (max-width: 860px) {
+  .sk-room {
+    place-items: end center;
+    background: linear-gradient(180deg, transparent 0 20%, rgba(244, 241, 234, 0.6) 100%);
+  }
+
+  .sk-page {
+    width: 100%;
+    max-height: 78%;
+  }
+
+  .sk-menu-btn {
+    display: inline-block;
+  }
+
+  .sk-door-menu {
+    position: absolute;
+    top: calc(100% + 0.5rem);
+    right: 0;
+    flex-direction: column;
+    padding: 0.6rem;
+    background: var(--paper);
+    border: 1.5px solid var(--line);
+    border-radius: 4px;
+    box-shadow: 4px 5px 0 -1px var(--faint);
+    display: none;
+  }
+
+  .sk-door-menu[data-open='true'] {
+    display: flex;
+  }
+
+  .sk-door-menu button {
+    width: 100%;
+    text-align: left;
+  }
+
+  .sk-about,
+  .sk-two {
+    grid-template-columns: 1fr;
+  }
+
+  .sk-hint {
+    white-space: normal;
+    width: calc(100% - 2rem);
+    text-align: center;
+    bottom: 2rem;
+  }
+}
+
+@media (max-width: 520px) {
+  .sk-role {
+    display: none;
+  }
+
+  .sk-room {
+    padding: 0;
+  }
+
+  .sk-page {
+    height: 100%;
+    border-radius: 0;
+  }
+
+  .sk-note-head {
+    flex-direction: column-reverse;
+  }
+
+  .sk-gallery {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ================================================================== */
+/* Refined graphite sketchbook                                        */
+/* Layered over the base rules above: wobbly double pencil outlines,  */
+/* paper tooth, hatched shadows, masking tape and scribbled hovers.   */
+/* ================================================================== */
+
+:root {
+  --paper: #f3eee3;
+  --paper-2: #e9e2d2;
+  --paper-card: #fbf8f0;
+  --graphite: #2a2826;
+  --graphite-soft: #57524c;
+  --line: rgba(42, 40, 38, 0.8);
+  --faint: rgba(42, 40, 38, 0.16);
+  --sage: #8fa98a;
+  --sage-wash: rgba(143, 169, 138, 0.22);
+  --blue-wash: rgba(143, 176, 201, 0.22);
+  --tape: rgba(232, 214, 170, 0.62);
+  /* paper tooth: coarse fibres plus fine specks */
+  --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.16  0 0 0 0 0.15  0 0 0 0 0.14  0 0 0 0.13 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  /* a wobbly rectangle drawn twice, stretched to any box; strokes keep their width */
+  --rough-box: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'><g fill='none' stroke='%232a2826' stroke-linecap='round' stroke-linejoin='round'><path vector-effect='non-scaling-stroke' stroke-width='1.6' stroke-opacity='.85' d='M1.4 2.3 C 28 1.1, 64 3, 98.7 1.5 C 98.1 32, 99.3 66, 98.4 98.5 C 66 97.4, 30 99.1, 1.7 98.2 C 2.5 66, 0.9 31, 1.4 2.3'/><path vector-effect='non-scaling-stroke' stroke-width='1' stroke-opacity='.38' d='M2.8 1 C 36 2.6, 66 0.8, 97.6 2.9 C 99.2 36, 97.5 64, 99.3 97.2 C 64 99.4, 34 97.4, 3 99.2 C 1.1 64, 2.9 36, 2.8 1'/></g></svg>");
+  /* a looser oval scribble for hover/active highlights */
+  --scribble-ring: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 40' preserveAspectRatio='none'><path vector-effect='non-scaling-stroke' fill='none' stroke='%23c98b4f' stroke-width='1.8' stroke-linecap='round' d='M8 22 C 6 8, 40 2, 70 4 C 96 6, 99 26, 80 34 C 58 41, 16 38, 6 26 C 2 18, 14 8, 30 7'/></svg>");
+  --hatch: repeating-linear-gradient(-45deg, rgba(42, 40, 38, 0.2) 0 1px, transparent 1px 5px);
+  --hatch-x: repeating-linear-gradient(45deg, rgba(42, 40, 38, 0.12) 0 1px, transparent 1px 6px);
+}
+
+body {
+  background: var(--paper);
+  color: var(--graphite);
+}
+
+.sk-grain {
+  opacity: 0.85;
+}
+
+.sk-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+/* Pencil-grain lettering for the big handwritten words. */
+.sk-name,
+.sk-room-head h2,
+.sk-flat h1 {
+  color: var(--graphite);
+  filter: url(#sk-pencil);
+}
+
+/* --- shared rough outline ------------------------------------------ */
+.sk-menu-btn,
+.sk-lang button,
+.sk-door-menu button,
+.sk-chips li,
+.sk-hint,
+.sk-close,
+.sk-card-btn,
+.sk-facts,
+.sk-flat-doors button,
+.sk-flat-doors .sk-hand {
+  border-color: transparent;
+  background-image: var(--rough-box);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+
+/* --- top bar ------------------------------------------------------- */
+.sk-menu-btn,
+.sk-door-menu button {
+  background-color: rgba(243, 238, 227, 0.88);
+  border-radius: 2px;
+  transition: transform 0.25s var(--ease), background-color 0.2s;
+}
+
+.sk-door-menu button:hover,
+.sk-door-menu button[data-active='true'],
+.sk-menu-btn:hover {
+  background-color: rgba(243, 238, 227, 0.95);
+  background-image: var(--scribble-ring), var(--rough-box);
+  background-size: 112% 135%, 100% 100%;
+  background-position: center, center;
+  transform: rotate(-1.5deg);
+}
+
+.sk-lang button {
+  background-color: rgba(243, 238, 227, 0.88);
+  border-radius: 2px;
+}
+
+.sk-lang button[aria-pressed='true'] {
+  color: var(--graphite);
+  background-color: rgba(243, 238, 227, 0.88);
+  background-image: var(--rough-box), var(--hatch);
+  background-size: 100% 100%, auto;
+  font-weight: 600;
+}
+
+/* --- hint and progress --------------------------------------------- */
+.sk-hint {
+  background-color: rgba(251, 248, 240, 0.92);
+  border-radius: 3px;
+  color: var(--graphite-soft);
+  box-shadow: 5px 6px 0 -2px transparent;
+}
+
+.sk-hint::after {
+  /* hatched shadow under the note */
+  content: '';
+  position: absolute;
+  inset: 6px -6px -6px 6px;
+  z-index: -1;
+  background: var(--hatch);
+  /* only the L outside the note shows, so the shadow never greys the note itself */
+  clip-path: polygon(calc(100% - 6px) 0, 100% 0, 100% 100%, 0 100%, 0 calc(100% - 6px), calc(100% - 6px) calc(100% - 6px));
+}
+
+.sk-progress {
+  height: 6px;
+  background: transparent;
+  border-radius: 0;
+  overflow: visible;
+}
+
+.sk-progress::before {
+  /* the pencil track: a faint double line */
+  content: '';
+  position: absolute;
+  inset: 1px 0;
+  border-top: 1px solid var(--faint);
+  border-bottom: 1px solid rgba(42, 40, 38, 0.08);
+}
+
+.sk-progress span {
+  position: relative;
+  height: 4px;
+  margin-top: 1px;
+  background: repeating-linear-gradient(100deg, var(--graphite) 0 6px, rgba(42, 40, 38, 0.7) 6px 9px);
+  border-radius: 2px;
+}
+
+/* --- room page ----------------------------------------------------- */
+.sk-room {
+  background: linear-gradient(90deg, transparent 0 35%, rgba(243, 238, 227, 0.6) 100%);
+}
+
+.sk-page {
+  background:
+    radial-gradient(ellipse 40% 22% at 88% 6%, rgba(42, 40, 38, 0.05), transparent 70%),
+    radial-gradient(ellipse 30% 18% at 8% 94%, rgba(42, 40, 38, 0.05), transparent 70%),
+    var(--grain),
+    repeating-linear-gradient(180deg, transparent 0 31px, rgba(110, 140, 175, 0.1) 31px 32px),
+    var(--paper);
+  border: 0;
+  border-radius: 2px;
+  box-shadow:
+    0 1px 0 rgba(42, 40, 38, 0.06),
+    0 28px 60px -24px rgba(42, 40, 38, 0.45);
+}
+
+.sk-page::before {
+  /* the page's own pencil outline, drawn twice */
+  inset: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--rough-box) 0 0 / 100% 100% no-repeat;
+}
+
+.sk-page::after {
+  background: rgba(196, 92, 82, 0.32);
+  width: 1px;
+  box-shadow: 3px 0 0 rgba(196, 92, 82, 0.16);
+}
+
+.sk-room-tag {
+  /* masking tape with the room's name */
+  padding: 0.05rem 1.2rem 0.15rem;
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.18) 0 2px, transparent 2px 7px),
+    var(--tape);
+  color: var(--graphite);
+  border: 0;
+  border-radius: 1px;
+  box-shadow: 0 1px 2px rgba(42, 40, 38, 0.18);
+  clip-path: polygon(2% 8%, 6% 0, 12% 6%, 20% 0, 30% 5%, 42% 0, 55% 6%, 68% 0, 80% 5%, 92% 0, 98% 7%, 100% 50%, 97% 93%, 90% 100%, 78% 94%, 64% 100%, 50% 95%, 36% 100%, 22% 94%, 10% 100%, 3% 92%, 0 50%);
+}
+
+.sk-underline {
+  stroke: var(--graphite);
+  stroke-width: 1.8;
+  opacity: 0.85;
+}
+
+.sk-underline path + path {
+  stroke: var(--wood);
+  stroke-width: 2.4;
+  opacity: 0.55;
+}
+
+.sk-close {
+  background-color: var(--paper);
+  border-radius: 50%;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><g fill='none' stroke='%232a2826' stroke-linecap='round'><path stroke-width='3' stroke-opacity='.85' d='M50 6 C 76 5, 95 24, 94 50 C 93 77, 74 95, 49 94 C 24 93, 6 75, 7 49 C 8 26, 27 8, 54 7'/><path stroke-width='1.6' stroke-opacity='.35' d='M47 4 C 75 8, 97 27, 92 54 C 88 80, 66 97, 44 92 C 20 88, 3 68, 9 44'/></g></svg>");
+}
+
+.sk-close:hover {
+  background-color: var(--wood-wash);
+}
+
+/* --- items, chips, facts -------------------------------------------- */
+.sk-chips li {
+  background-color: rgba(251, 248, 240, 0.9);
+  border-radius: 2px;
+}
+
+.sk-chips li:nth-child(3n + 1) {
+  background-color: var(--sage-wash);
+}
+
+.sk-chips li:nth-child(3n + 2) {
+  background-color: var(--blue-wash);
+}
+
+.sk-facts {
+  background-color: #fbf6e2;
+  background-image: var(--rough-box), var(--grain);
+  background-size: 100% 100%, auto;
+  border-radius: 1px;
+  box-shadow: none;
+}
+
+.sk-facts::after {
+  content: '';
+  position: absolute;
+  inset: 8px -8px -8px 8px;
+  z-index: -1;
+  background: var(--hatch);
+  clip-path: polygon(calc(100% - 8px) 0, 100% 0, 100% 100%, 0 100%, 0 calc(100% - 8px), calc(100% - 8px) calc(100% - 8px));
+}
+
+.sk-facts::before {
+  width: 96px;
+  height: 24px;
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.2) 0 2px, transparent 2px 7px),
+    var(--tape);
+  border: 0;
+  box-shadow: 0 1px 2px rgba(42, 40, 38, 0.15);
+  clip-path: polygon(0 10%, 8% 0, 18% 8%, 30% 0, 44% 7%, 58% 0, 72% 8%, 86% 0, 100% 9%, 98% 90%, 88% 100%, 74% 92%, 60% 100%, 46% 93%, 32% 100%, 18% 92%, 6% 100%, 2% 88%);
+}
+
+/* --- gallery cards --------------------------------------------------- */
+.sk-card {
+  position: relative;
+}
+
+.sk-card::before {
+  /* hatched shadow, slightly offset, like a pencil-shaded drop */
+  content: '';
+  position: absolute;
+  inset: 9px -9px -9px 9px;
+  background: var(--hatch), var(--hatch-x);
+  opacity: 0.8;
+  pointer-events: none;
+  transition: inset 0.35s var(--ease);
+}
+
+.sk-card:hover::before,
+.sk-card:focus-within::before {
+  inset: 13px -13px -13px 13px;
+}
+
+.sk-card-btn {
+  background-color: var(--paper-card);
+  background-image: var(--rough-box), var(--grain);
+  background-size: 100% 100%, auto;
+  border-radius: 1px;
+  box-shadow: none;
+}
+
+.sk-card-btn:hover {
+  background-image: var(--rough-box), linear-gradient(var(--wood-wash), var(--wood-wash)), var(--grain);
+  background-size: 100% 100%, 100% 100%, auto;
+}
+
+.sk-pin {
+  /* a strip of masking tape instead of a pin */
+  top: -11px;
+  width: 74px;
+  height: 20px;
+  margin-left: -37px;
+  border: 0;
+  border-radius: 0;
+  transform: rotate(-3deg);
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.2) 0 2px, transparent 2px 7px),
+    var(--tape);
+  box-shadow: 0 1px 2px rgba(42, 40, 38, 0.15);
+  clip-path: polygon(0 12%, 10% 0, 22% 9%, 36% 0, 50% 8%, 64% 0, 78% 9%, 90% 0, 100% 12%, 97% 88%, 86% 100%, 72% 92%, 58% 100%, 44% 92%, 30% 100%, 16% 91%, 4% 100%, 1% 86%);
+}
+
+/* --- flat fallback --------------------------------------------------- */
+.sk-flat-doors button {
+  background-color: var(--paper-card);
+  background-image:
+    var(--rough-box),
+    repeating-linear-gradient(90deg, transparent 0 18px, rgba(42, 40, 38, 0.07) 18px 19px),
+    linear-gradient(var(--wood-wash), var(--wood-wash));
+  background-size: 100% 100%, auto, auto;
+  box-shadow: 7px 8px 0 -3px rgba(42, 40, 38, 0.12);
+}
+
+.sk-flat-doors .sk-hand {
+  background-color: var(--paper);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sk-door-menu button:hover,
+  .sk-door-menu button[data-active='true'],
+  .sk-menu-btn:hover {
+    transform: none;
+  }
+}
+
+/* ================================================================== */
+/* Coloured pencil + watercolour                                      */
+/* Graphite outlines stay; colour comes in as washes with granulation, */
+/* coloured-pencil hatching on the shadow side and scribbled marks.    */
+/* ================================================================== */
+
+:root {
+  --vermilion: #e2553f;
+  --cobalt: #2f6fd0;
+  --teal: #1f9a8a;
+  --leaf: #5fa35a;
+  --sunflower: #f2b632;
+  --plum: #8b5bc4;
+  --rose: #e57aa0;
+  --wood: #c98b4f;
+  /* a loose oval, used as a mask so it can take any colour */
+  --ring-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 40' preserveAspectRatio='none'><path vector-effect='non-scaling-stroke' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' d='M8 22 C 6 8, 40 2, 70 4 C 96 6, 99 26, 80 34 C 58 41, 16 38, 6 26 C 2 18, 14 8, 30 7'/></svg>");
+  /* back-and-forth coloured-pencil fill, as a highlighter under headings */
+  --scribble-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 40' preserveAspectRatio='none'><path fill='none' stroke='black' stroke-width='7' stroke-linecap='round' stroke-linejoin='round' d='M4 30 L22 8 L30 34 L50 6 L58 33 L80 7 L86 34 L110 6 L116 33 L140 8 L146 34 L170 6 L176 32 L196 10'/></svg>");
+}
+
+/* One colour per door, in the order of the corridor. */
+.sk-door-menu li:nth-child(1),
+.sk-flat-doors li:nth-child(1) {
+  --c: var(--cobalt);
+}
+.sk-door-menu li:nth-child(2),
+.sk-flat-doors li:nth-child(2) {
+  --c: var(--vermilion);
+}
+.sk-door-menu li:nth-child(3),
+.sk-flat-doors li:nth-child(3) {
+  --c: var(--teal);
+}
+.sk-door-menu li:nth-child(4),
+.sk-flat-doors li:nth-child(4) {
+  --c: var(--plum);
+}
+.sk-door-menu li:nth-child(5),
+.sk-flat-doors li:nth-child(5) {
+  --c: var(--leaf);
+}
+
+/* The same colours for each room's page. */
+.sk-page[data-room='about'] {
+  --rc: var(--cobalt);
+}
+.sk-page[data-room='projects'] {
+  --rc: var(--vermilion);
+}
+.sk-page[data-room='skills'] {
+  --rc: var(--teal);
+}
+.sk-page[data-room='education'] {
+  --rc: var(--plum);
+}
+.sk-page[data-room='contact'] {
+  --rc: var(--leaf);
+}
+
+/* --- door buttons: wash + hatch on the shadow side + graphite outline -- */
+.sk-door-menu button,
+.sk-flat-doors button {
+  position: relative;
+  isolation: isolate;
+  background-color: color-mix(in srgb, var(--c, var(--wood)) 10%, var(--paper));
+  background-image:
+    var(--rough-box),
+    repeating-linear-gradient(-45deg, color-mix(in srgb, var(--c, var(--wood)) 55%, transparent) 0 1px, transparent 1px 4px),
+    radial-gradient(120% 100% at 30% 30%, color-mix(in srgb, var(--c, var(--wood)) 26%, transparent), color-mix(in srgb, var(--c, var(--wood)) 14%, transparent) 65%, color-mix(in srgb, var(--c, var(--wood)) 30%, transparent) 100%),
+    var(--grain);
+  background-size: 100% 100%, 34% 100%, 100% 100%, auto;
+  background-position: center, right center, center, center;
+  background-repeat: no-repeat, no-repeat, no-repeat, repeat;
+}
+
+.sk-door-menu button::after,
+.sk-flat-doors button::after {
+  /* coloured scribble around the button on hover */
+  content: '';
+  position: absolute;
+  inset: -9px -12px;
+  z-index: 1;
+  pointer-events: none;
+  background: var(--c, var(--wood));
+  -webkit-mask: var(--ring-mask) center / 100% 100% no-repeat;
+  mask: var(--ring-mask) center / 100% 100% no-repeat;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.sk-door-menu button:hover,
+.sk-door-menu button[data-active='true'],
+.sk-flat-doors button:hover {
+  background-color: color-mix(in srgb, var(--c, var(--wood)) 18%, var(--paper));
+  background-image:
+    var(--rough-box),
+    repeating-linear-gradient(-45deg, color-mix(in srgb, var(--c, var(--wood)) 70%, transparent) 0 1px, transparent 1px 3px),
+    radial-gradient(120% 100% at 30% 30%, color-mix(in srgb, var(--c, var(--wood)) 34%, transparent), color-mix(in srgb, var(--c, var(--wood)) 20%, transparent) 65%, color-mix(in srgb, var(--c, var(--wood)) 40%, transparent) 100%),
+    var(--grain);
+  background-size: 100% 100%, 40% 100%, 100% 100%, auto;
+  background-position: center, right center, center, center;
+}
+
+.sk-door-menu button:hover::after,
+.sk-door-menu button[data-active='true']::after,
+.sk-door-menu button:focus-visible::after,
+.sk-flat-doors button:hover::after,
+.sk-flat-doors button:focus-visible::after {
+  opacity: 0.9;
+}
+
+.sk-flat-doors .sk-hand {
+  background-color: color-mix(in srgb, var(--c, var(--wood)) 8%, var(--paper));
+}
+
+.sk-flat-doors .sk-door-knob {
+  background: var(--c, var(--wood));
+}
+
+/* The mobile "Doors" toggle gets a sunflower wash. */
+.sk-menu-btn {
+  background-color: color-mix(in srgb, var(--sunflower) 16%, var(--paper));
+}
+
+/* --- language toggle --------------------------------------------------- */
+.sk-lang button[aria-pressed='true'] {
+  background-color: color-mix(in srgb, var(--vermilion) 22%, var(--paper));
+  background-image:
+    var(--rough-box),
+    repeating-linear-gradient(-45deg, color-mix(in srgb, var(--vermilion) 55%, transparent) 0 1px, transparent 1px 4px),
+    var(--grain);
+  background-size: 100% 100%, 40% 100%, auto;
+  background-position: center, right center, center;
+  background-repeat: no-repeat, no-repeat, repeat;
+}
+
+/* --- hint and progress --------------------------------------------------- */
+.sk-hint {
+  background-color: color-mix(in srgb, var(--sunflower) 14%, #fbf8f0);
+  color: var(--graphite);
+}
+
+.sk-hint::after {
+  background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--cobalt) 45%, transparent) 0 1px, transparent 1px 5px);
+}
+
+.sk-hint strong {
+  color: color-mix(in srgb, var(--vermilion) 75%, var(--graphite));
+}
+
+.sk-progress span {
+  height: 5px;
+  background:
+    repeating-linear-gradient(100deg, rgba(255, 255, 255, 0.28) 0 2px, transparent 2px 6px),
+    linear-gradient(90deg, var(--cobalt), var(--teal) 55%, var(--leaf));
+  border-radius: 3px;
+  box-shadow: 0 1px 0 rgba(42, 40, 38, 0.25);
+}
+
+/* --- room page ------------------------------------------------------------ */
+.sk-page {
+  /* small coloured doodles in the margins */
+  background:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><path d='M20 4 L24 16 L37 16 L26 24 L30 37 L20 29 L10 37 L14 24 L3 16 L16 16 Z' fill='%23f2b632' fill-opacity='.35' stroke='%23c48a12' stroke-width='1.6' stroke-linejoin='round'/></svg>") 6px 16% / 22px 22px no-repeat,
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><path d='M20 20 m-2 0 a2 2 0 1 1 4 0 a5 5 0 1 1 -10 0 a8 8 0 1 1 16 0 a11 11 0 1 1 -22 0' fill='none' stroke='%231f9a8a' stroke-width='1.8' stroke-linecap='round'/></svg>") 4px 48% / 24px 24px no-repeat,
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><g fill='%238b5bc4'><circle cx='10' cy='12' r='2.4'/><circle cx='22' cy='8' r='1.8'/><circle cx='17' cy='22' r='2.8'/><circle cx='28' cy='26' r='1.6'/></g></svg>") 5px 80% / 22px 22px no-repeat,
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 30'><g fill='none' stroke='%23e2553f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M4 20 C 18 6, 34 6, 50 14'/><path d='M42 6 L52 14 L41 20'/></g></svg>") calc(100% - 14px) calc(100% - 12px) / 46px 23px no-repeat,
+    radial-gradient(ellipse 40% 22% at 88% 6%, color-mix(in srgb, var(--rc, var(--wood)) 10%, transparent), transparent 70%),
+    radial-gradient(ellipse 30% 18% at 8% 94%, color-mix(in srgb, var(--rc, var(--wood)) 9%, transparent), transparent 70%),
+    var(--grain),
+    repeating-linear-gradient(180deg, transparent 0 31px, rgba(110, 140, 175, 0.1) 31px 32px),
+    var(--paper);
+}
+
+/* Washi tape with the room's name: stripes and dots in the room colour. */
+.sk-room-tag {
+  background:
+    radial-gradient(circle, rgba(255, 255, 255, 0.55) 0 1.6px, transparent 2px) 0 0 / 10px 10px,
+    repeating-linear-gradient(45deg, color-mix(in srgb, var(--rc, var(--wood)) 58%, #fff) 0 6px, color-mix(in srgb, var(--rc, var(--wood)) 34%, #fff) 6px 12px);
+  color: var(--graphite);
+}
+
+/* A coloured-pencil highlight scribbled behind the room title. */
+.sk-room-head h2 {
+  position: relative;
+  isolation: isolate;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.sk-room-head h2::before {
+  content: '';
+  position: absolute;
+  left: -0.25em;
+  right: -0.35em;
+  top: 42%;
+  bottom: -0.02em;
+  z-index: -1;
+  background: color-mix(in srgb, var(--rc, var(--wood)) 48%, transparent);
+  -webkit-mask: var(--scribble-mask) center / 100% 100% no-repeat;
+  mask: var(--scribble-mask) center / 100% 100% no-repeat;
+}
+
+.sk-room-head .sk-kicker,
+.sk-page .sk-kicker {
+  color: color-mix(in srgb, var(--rc, var(--wood)) 62%, var(--graphite));
+}
+
+.sk-underline path + path {
+  stroke: var(--rc, var(--wood));
+  opacity: 0.75;
+}
+
+.sk-close:hover {
+  background-color: color-mix(in srgb, var(--vermilion) 22%, var(--paper));
+}
+
+/* --- chips: coloured-pencil pills --------------------------------------- */
+.sk-chips li {
+  --c: var(--cobalt);
+  background-image:
+    repeating-linear-gradient(-60deg, color-mix(in srgb, var(--c) 30%, transparent) 0 2px, color-mix(in srgb, var(--c) 14%, transparent) 2px 4px),
+    var(--grain);
+  background-size: auto, auto;
+  background-repeat: repeat, repeat;
+  background-color: color-mix(in srgb, var(--c) 10%, #fbf8f0);
+  border: 1.5px solid color-mix(in srgb, var(--c) 55%, var(--graphite));
+  border-radius: 999px;
+  color: var(--graphite);
+}
+.sk-chips li:nth-child(6n + 1) {
+  --c: var(--cobalt);
+  background-color: color-mix(in srgb, var(--c) 10%, #fbf8f0);
+}
+.sk-chips li:nth-child(6n + 2) {
+  --c: var(--vermilion);
+  background-color: color-mix(in srgb, var(--c) 10%, #fbf8f0);
+}
+.sk-chips li:nth-child(6n + 3) {
+  --c: var(--teal);
+  background-color: color-mix(in srgb, var(--c) 10%, #fbf8f0);
+}
+.sk-chips li:nth-child(6n + 4) {
+  --c: var(--sunflower);
+  background-color: color-mix(in srgb, var(--c) 14%, #fbf8f0);
+}
+.sk-chips li:nth-child(6n + 5) {
+  --c: var(--plum);
+  background-color: color-mix(in srgb, var(--c) 10%, #fbf8f0);
+}
+.sk-chips li:nth-child(6n + 6) {
+  --c: var(--rose);
+  background-color: color-mix(in srgb, var(--c) 12%, #fbf8f0);
+}
+
+/* --- facts: a sticky note in sunflower wash ------------------------------ */
+.sk-facts {
+  background-color: color-mix(in srgb, var(--sunflower) 26%, #fffaf0);
+  background-image:
+    var(--rough-box),
+    radial-gradient(110% 90% at 30% 20%, color-mix(in srgb, var(--sunflower) 18%, transparent), color-mix(in srgb, var(--sunflower) 32%, transparent) 100%),
+    var(--grain);
+  background-size: 100% 100%, 100% 100%, auto;
+  background-repeat: no-repeat, no-repeat, repeat;
+}
+
+.sk-facts::after {
+  background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--wood) 55%, transparent) 0 1px, transparent 1px 5px);
+}
+
+.sk-facts::before {
+  background:
+    radial-gradient(circle, rgba(255, 255, 255, 0.55) 0 1.6px, transparent 2px) 0 0 / 10px 10px,
+    repeating-linear-gradient(45deg, color-mix(in srgb, var(--teal) 55%, #fff) 0 6px, color-mix(in srgb, var(--teal) 32%, #fff) 6px 12px);
+}
+
+/* --- gallery cards: a watercolour band and coloured tape each ------------ */
+.sk-card {
+  --c: var(--cobalt);
+}
+.sk-card:nth-child(6n + 2) {
+  --c: var(--vermilion);
+}
+.sk-card:nth-child(6n + 3) {
+  --c: var(--teal);
+}
+.sk-card:nth-child(6n + 4) {
+  --c: var(--sunflower);
+}
+.sk-card:nth-child(6n + 5) {
+  --c: var(--plum);
+}
+.sk-card:nth-child(6n + 6) {
+  --c: var(--rose);
+}
+
+.sk-card::before {
+  background:
+    repeating-linear-gradient(-45deg, color-mix(in srgb, var(--c) 45%, transparent) 0 1px, transparent 1px 5px),
+    var(--hatch-x);
+}
+
+.sk-card-btn {
+  background-image:
+    var(--rough-box),
+    radial-gradient(90% 140% at 20% 0%, color-mix(in srgb, var(--c) 34%, transparent), color-mix(in srgb, var(--c) 20%, transparent) 70%, color-mix(in srgb, var(--c) 30%, transparent)),
+    var(--grain);
+  background-size: 100% 100%, 100% 2.6rem, auto;
+  background-position: center, top left, center;
+  background-repeat: no-repeat, no-repeat, repeat;
+}
+
+.sk-card-btn:hover,
+.sk-card-btn:focus-visible {
+  background-image:
+    var(--rough-box),
+    radial-gradient(90% 140% at 20% 0%, color-mix(in srgb, var(--c) 40%, transparent), color-mix(in srgb, var(--c) 26%, transparent) 70%, color-mix(in srgb, var(--c) 36%, transparent)),
+    linear-gradient(color-mix(in srgb, var(--c) 7%, transparent), color-mix(in srgb, var(--c) 7%, transparent)),
+    var(--grain);
+  background-size: 100% 100%, 100% 2.6rem, 100% 100%, auto;
+  background-position: center, top left, center, center;
+  background-repeat: no-repeat, no-repeat, no-repeat, repeat;
+}
+
+.sk-card-kind {
+  color: color-mix(in srgb, var(--c) 55%, var(--graphite));
+}
+
+.sk-pin {
+  background:
+    radial-gradient(circle, rgba(255, 255, 255, 0.55) 0 1.4px, transparent 1.8px) 0 0 / 8px 8px,
+    repeating-linear-gradient(45deg, color-mix(in srgb, var(--c) 55%, #fff) 0 5px, color-mix(in srgb, var(--c) 30%, #fff) 5px 10px);
+}
+
+/* The case detail note picks up the room colour for its title scribble. */
+.sk-note h3 {
+  position: relative;
+  isolation: isolate;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.sk-note h3::before {
+  content: '';
+  position: absolute;
+  left: -0.2em;
+  right: -0.3em;
+  top: 45%;
+  bottom: 0;
+  z-index: -1;
+  background: color-mix(in srgb, var(--rc, var(--wood)) 40%, transparent);
+  -webkit-mask: var(--scribble-mask) center / 100% 100% no-repeat;
+  mask: var(--scribble-mask) center / 100% 100% no-repeat;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sk-door-menu button::after,
+  .sk-flat-doors button::after {
+    transition: none;
+  }
+}
