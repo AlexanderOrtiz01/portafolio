@@ -1771,3 +1771,90 @@ body {
     opacity: 0;
   }
 }
+
+/* --- projects: the gallery hangs on the meeting room's whiteboard --------- */
+/* The board's white area is 3.456 x 1.624 m and fills 72% of the view's height (Corridor.ts: BOARD_*;
+   same condition as BOARD_VIEW there). */
+@media (min-aspect-ratio: 8/5) and (min-height: 480px) {
+  .sk-app[data-mode='3d'][data-room='projects'] .sk-room {
+    place-items: center;
+    padding: 0;
+  }
+
+  .sk-app[data-mode='3d'][data-room='projects'] .sk-room::before {
+    display: none;
+  }
+
+  .sk-app[data-mode='3d'] .sk-page[data-room='projects'] {
+    box-sizing: border-box;
+    width: 153.3vh;
+    height: 72vh;
+    max-height: none;
+    display: flex;
+    flex-direction: column;
+    padding: 2.2vh 4vh 2.6vh;
+    background: #fdfdfa;
+    border-radius: 0;
+    box-shadow: none;
+    scrollbar-width: thin;
+    animation: sk-screen-on 0.35s ease-out both;
+  }
+
+  .sk-app[data-mode='3d'] .sk-room[data-closing] .sk-page[data-room='projects'] {
+    animation: sk-fade-out 0.2s ease-in both;
+  }
+
+  .sk-app[data-mode='3d'] .sk-page[data-room='projects']::before,
+  .sk-app[data-mode='3d'] .sk-page[data-room='projects']::after,
+  .sk-app[data-mode='3d'] .sk-page[data-room='projects'] .sk-room-tag,
+  .sk-app[data-mode='3d'] .sk-page[data-room='projects'] .sk-room-head .sk-kicker,
+  .sk-app[data-mode='3d'] .sk-page[data-room='projects'] .sk-underline {
+    display: none;
+  }
+
+  .sk-app[data-mode='3d'] .sk-page[data-room='projects'] .sk-close {
+    position: absolute;
+    top: 1.6vh;
+    right: 2.4vh;
+    margin: 0;
+  }
+
+  .sk-app[data-mode='3d'] .sk-page[data-room='projects'] .sk-room-head {
+    margin: 0 auto 1.4vh;
+  }
+
+  .sk-app[data-mode='3d'] .sk-page[data-room='projects'] .sk-room-head h2 {
+    margin: 0;
+    font-size: clamp(1.9rem, 6.4vh, 3.6rem);
+  }
+
+  .sk-app[data-mode='3d'] .sk-page[data-room='projects'] .sk-gallery {
+    flex: 1;
+    grid-template-columns: repeat(4, 1fr);
+    grid-auto-rows: 1fr;
+    gap: 3.2vh 2.8vh;
+    padding-top: 1vh;
+  }
+
+  .sk-app[data-mode='3d'] .sk-page[data-room='projects'] .sk-card-btn {
+    height: 100%;
+    min-height: 0;
+    padding: 1.9vh 1.8vh 1.4vh;
+    gap: 0.4vh;
+  }
+
+  .sk-app[data-mode='3d'] .sk-page[data-room='projects'] .sk-card-name {
+    font-size: clamp(1.3rem, 3.6vh, 2.1rem);
+  }
+
+  .sk-app[data-mode='3d'] .sk-page[data-room='projects'] .sk-card-sub {
+    font-size: clamp(0.75rem, 1.7vh, 0.95rem);
+  }
+
+  /* an open project: a sheet in the middle of the board */
+  .sk-app[data-mode='3d'] .sk-page[data-room='projects'] .sk-note {
+    box-sizing: border-box;
+    width: min(100%, 60rem);
+    margin: 0 auto;
+  }
+}

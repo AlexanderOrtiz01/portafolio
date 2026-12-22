@@ -53,14 +53,14 @@ export function claddingTexture(seed = 157): THREE.CanvasTexture {
   return toTexture(c, true);
 }
 
-/** A glazed door leaf in a slate frame. `handle`: -1 left edge, 1 right edge, 0 none (fixed pane). 512×1024. */
-export function glassDoorTexture(handle: -1 | 0 | 1 = 1, seed = 163): THREE.CanvasTexture {
+/** A glazed door leaf in a slate frame. `handle`: -1 left edge, 1 right edge. 512×1024. */
+export function glassDoorTexture(handle: -1 | 1 = 1, seed = 163): THREE.CanvasTexture {
   const W = 512;
   const H = 1024;
   const rng = seeded(seed + handle);
   const { c, ctx } = makeCanvas(W, H);
   paper(ctx, W, H, rng, '#cdd2d6');
-  wash(ctx, rng, 0, 0, W, H, handle ? SLATE_DARK : '#eceae2', 1.5);
+  wash(ctx, rng, 0, 0, W, H, SLATE_DARK, 1.5);
   const m = 62;
   const gh = H - m - 120;
   ctx.fillStyle = '#eef3f2';
@@ -75,13 +75,11 @@ export function glassDoorTexture(handle: -1 | 0 | 1 = 1, seed = 163): THREE.Canv
   }
   sketchRect(ctx, rng, m, m, W - m * 2, gh, { alpha: 0.85, width: 3 });
   sketchRect(ctx, rng, 5, 5, W - 10, H - 10, { alpha: 0.85, width: 3.5 });
-  if (handle) {
-    const x = handle > 0 ? W - 40 : 24;
-    ctx.fillStyle = '#f1efe8';
-    ctx.fillRect(x, 400, 16, 300);
-    tone(ctx, x, 400, 16, 300, 'right', 0.4);
-    sketchRect(ctx, rng, x, 400, 16, 300, { alpha: 0.9, width: 2 });
-  }
+  const x = handle > 0 ? W - 40 : 24;
+  ctx.fillStyle = '#f1efe8';
+  ctx.fillRect(x, 400, 16, 300);
+  tone(ctx, x, 400, 16, 300, 'right', 0.4);
+  sketchRect(ctx, rng, x, 400, 16, 300, { alpha: 0.9, width: 2 });
   return toTexture(c);
 }
 
@@ -145,5 +143,56 @@ export function intercomTexture(seed = 179): THREE.CanvasTexture {
     sketchEllipse(ctx, rng, 68 + (i % 3) * 60, 215 + Math.floor(i / 3) * 68, 20, 20, { alpha: 0.9, width: 4 });
   }
   sketchRect(ctx, rng, 6, 6, 244, 500, { alpha: 0.9, width: 6 });
+  return toTexture(c);
+}
+
+/** The residents' mailboxes: three by three in brushed light metal, each with a slot, a number and a lock. 512². */
+export function mailboxTexture(seed = 181): THREE.CanvasTexture {
+  const S = 512;
+  const rng = seeded(seed);
+  const { c, ctx } = makeCanvas(S, S);
+  ctx.fillStyle = '#b9bdc0';
+  ctx.fillRect(0, 0, S, S);
+  // the underside of the casing, in shadow
+  tone(ctx, 0, S - 34, S, 34, 'bottom', 0.65);
+  const m = 22;
+  const gap = 10;
+  const w = (S - m * 2 - gap * 2) / 3;
+  const h = (S - m - 36 - gap * 2) / 3;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '600 24px Arial, Helvetica, sans-serif';
+  for (let i = 0; i < 9; i++) {
+    const col = i % 3;
+    const row = Math.floor(i / 3);
+    const x = m + col * (w + gap);
+    const y = m + row * (h + gap);
+    ctx.fillStyle = '#dfe1e1';
+    ctx.fillRect(x, y, w, h);
+    // brushed grain
+    for (let k = 0; k < 16; k++) {
+      const gy = y + 4 + rng() * (h - 8);
+      pencilLine(ctx, rng, x + 3, gy, x + w - 3, gy, { alpha: 0.22, width: 1.2, color: k % 2 ? '255,255,255' : '120,128,136', passes: 1, overshoot: 0 });
+    }
+    tone(ctx, x, y + h - 26, w, 26, 'bottom', 0.3);
+    // letter slot under its flap
+    ctx.fillStyle = '#3f464d';
+    ctx.fillRect(x + 20, y + 24, w - 40, 15);
+    pencilLine(ctx, rng, x + 20, y + 42, x + w - 20, y + 42, { alpha: 0.9, width: 3, color: '255,255,255', passes: 1, overshoot: 0 });
+    sketchRect(ctx, rng, x + 20, y + 24, w - 40, 15, { alpha: 0.9, width: 2 });
+    // number plate
+    ctx.fillStyle = '#fbf9f2';
+    ctx.fillRect(x + 20, y + 72, 54, 34);
+    sketchRect(ctx, rng, x + 20, y + 72, 54, 34, { alpha: 0.8, width: 2 });
+    ctx.fillStyle = '#3a4048';
+    ctx.fillText(`${row + 1}${'ABC'[col]}`, x + 47, y + 90);
+    // keyhole
+    const kx = x + w - 34;
+    const ky = y + 89;
+    sketchEllipse(ctx, rng, kx, ky, 11, 11, { alpha: 0.9, width: 2.4 });
+    ctx.fillRect(kx - 1.5, ky - 6, 3, 12);
+    sketchRect(ctx, rng, x, y, w, h, { alpha: 0.85, width: 2.8 });
+  }
+  sketchRect(ctx, rng, 5, 5, S - 10, S - 10, { alpha: 0.9, width: 4 });
   return toTexture(c);
 }

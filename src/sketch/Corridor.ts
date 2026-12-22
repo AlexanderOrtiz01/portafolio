@@ -68,7 +68,19 @@ const BAL_RAIL_Z = -2;
 const LAPTOP_EYE = 0.95;
 const LAPTOP_CAM_Z = 0.947;
 /** Screens too narrow or low for that keep the page beside the view. */
-export const LAPTOP_VIEW = '(min-aspect-ratio: 7/5) and (min-height: 480px)';
+const LAPTOP_VIEW = '(min-aspect-ratio: 7/5) and (min-height: 480px)';
+
+/* the whiteboard of the projects room, the same way: the walk goes round the table's left end and stops
+   where the board's white area fills 72% of the view's height */
+const BOARD_VIEW = '(min-aspect-ratio: 8/5) and (min-height: 480px)';
+const BOARD_X = -2.8;
+const BOARD_Z = -3.34;
+const BOARD_WALK = new THREE.CubicBezierCurve3(
+  new THREE.Vector3(0, EYE, BAL_CAM_Z),
+  new THREE.Vector3(-3.6, EYE, 1.5),
+  new THREE.Vector3(-4.1, EYE, -0.6),
+  new THREE.Vector3(BOARD_X, 1.966, -1.4635),
+);
 const BAL_W = 9;
 
 /** Height of the slate cladding along the foot of the inside walls. */
@@ -160,8 +172,8 @@ export class Corridor {
   private readonly terrace = new THREE.Scene();
   private laptopScreen: THREE.MeshBasicMaterial | null = null;
   private about: AboutScreen;
-  /** The camera sits right in front of the laptop, where it must not sway. */
-  private atLaptop = false;
+  /** What the camera stands right in front of, with the page laid over it: there it must not sway. */
+  private closeTo: 'laptop' | 'board' | null = null;
   /** A door asked for while the camera was still backing out of another room. */
   private nextDoor: RoomId | null = null;
   private active: THREE.Scene = this.scene;
@@ -722,8 +734,8 @@ export class Corridor {
       l.rotation.x = Math.PI / 2;
     }
 
-    // fixed glass pane on one side of the doors, entry phone on the other
-    put(new THREE.Mesh(new THREE.PlaneGeometry(0.8, ENT_H), this.basic(this.tex('glassDoor', 0))), -1.5, ENT_H / 2, BACK_Z + 0.022);
+    // mailboxes on one side of the doors, entry phone on the other
+    put(new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.66), this.basic(this.tex('mailbox'))), -1.55, 1.45, BACK_Z + 0.022);
     put(new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.48), this.basic(this.tex('intercom'))), 1.4, 1.5, BACK_Z + 0.022);
 
     // the sign on the wall above the canopy
@@ -1181,7 +1193,7 @@ export class Corridor {
       // already on a balcony: fade to white and step back into the corridor first
       const prev = this.current;
       this.mode = 'exiting';
-      this.atLaptop = false;
+      this.closeTo = null;
       const from = this.flashMat.opacity;
       await this.tween(0.35, (k) => this.setFlash(lerp(from, 1, k)));
       if (token !== this.seq || this.disposed) return;
@@ -1257,10 +1269,23 @@ export class Corridor {
       // sit down at the laptop
       await this.tween(1.2, (k) => this.camera.position.set(0, lerp(EYE, LAPTOP_EYE, k), lerp(BAL_CAM_Z, LAPTOP_CAM_Z, k)));
       if (token !== this.seq || this.disposed) return;
-      this.atLaptop = true;
+      this.closeTo = 'laptop';
+    } else if (this.active === this.meeting && matchMedia(BOARD_VIEW).matches) {
+      await this.tween(2.4, (k) => this.walkToBoard(k));
+      if (token !== this.seq || this.disposed) return;
+      this.closeTo = 'board';
     }
     this.mode = 'inside';
     this.cb.onEnter(d.def.id);
+  }
+
+  /** The camera at `k` (0 to 1) of the way from the meeting room's door to its whiteboard, eyes on the board. */
+  private walkToBoard(k: number): void {
+    const p = BOARD_WALK.getPoint(k);
+    const step = this.reduced ? 0 : Math.sin(k * Math.PI * 8) * 0.012 * Math.sin(k * Math.PI);
+    this.camera.position.set(p.x, p.y + step, p.z);
+    this.yaw = Math.atan2(p.x - BOARD_X, p.z - BOARD_Z) * easeInOut(clamp(k / 0.35, 0, 1));
+    this.pitch = 0;
   }
 
   private async leave(): Promise<void> {
@@ -1270,8 +1295,13 @@ export class Corridor {
     const d = this.current;
     const token = ++this.seq;
     this.mode = 'exiting';
-    const back = this.atLaptop ? 1.8 : 1.3;
-    this.atLaptop = false;
+    const back = this.closeTo === 'laptop' ? 1.8 : 1.3;
+    const fromBoard = this.closeTo === 'board';
+    this.closeTo = null;
+    if (fromBoard) {
+      await this.tween(1.7, (k) => this.walkToBoard(1 - k));
+      if (token !== this.seq || this.disposed) return;
+    }
 
     // back up to the doorway, still facing the railing, then step into the corridor
     const from = this.camera.position.clone();
@@ -1684,7 +1714,7 @@ export class Corridor {
 
     if (this.mode === 'inside') {
       // on the balcony: look around a little with the pointer
-      const sway = this.pointerInside && !this.atLaptop;
+      const sway = this.pointerInside && !this.closeTo;
       const yawT = sway ? -this.ndc.x * 0.12 : 0;
       const pitchT = sway ? this.ndc.y * 0.05 : 0;
       const k = 1 - Math.exp(-dt * 3);
@@ -1804,9 +1834,10 @@ export class Corridor {
   }
 
   private resize(): void {
-    if (this.atLaptop && !matchMedia(LAPTOP_VIEW).matches) {
-      // no longer room for the page on the laptop: stand up, as the page moves aside
-      this.atLaptop = false;
+    if (this.closeTo && !matchMedia(this.closeTo === 'board' ? BOARD_VIEW : LAPTOP_VIEW).matches) {
+      // no longer room for the page there: step back, as the page moves aside
+      this.closeTo = null;
+      this.yaw = 0;
       this.camera.position.set(0, EYE, BAL_CAM_Z);
     }
     const w = Math.max(1, this.host.clientWidth);

@@ -636,7 +636,7 @@ export default function SketchApp() {
           if (cancelled || !hostRef.current) return null;
           try {
             const corridor = new Corridor(hostRef.current, doorDefs(langRef.current), {
-              onEnter: (id) => openRoom(id, id === 'about' ? 120 : 450),
+              onEnter: (id) => openRoom(id, id === 'about' || id === 'projects' ? 120 : 450),
               onHover: (id) => {
                 hoverRef.current = id;
                 setHover(id);

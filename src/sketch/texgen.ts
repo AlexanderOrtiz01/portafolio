@@ -17,6 +17,7 @@ import {
   glassDoorTexture,
   intercomTexture,
   ironRailTexture,
+  mailboxTexture,
   stuccoTexture,
 } from './building';
 import { concreteTexture, flowersTexture, paverTexture, potTexture, shrubsTexture } from './garden';
@@ -49,6 +50,7 @@ export const GENERATORS = {
   flatWindow: flatWindowTexture,
   ironRail: ironRailTexture,
   intercom: intercomTexture,
+  mailbox: mailboxTexture,
   pot: potTexture,
   flowers: flowersTexture,
   shrubs: shrubsTexture,
