@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { buildMeetingRoom } from './meeting';
+import { mergeStill } from './merge';
+import { buildReception, type BookInfo } from './reception';
+import { buildStudio, type SlideInfo } from './studio';
+import { buildTrophies, trophyX, TROPHY_Z, type TrophyInfo, type TrophyParts } from './trophies';
+import { buildVoid, VOID_STOP } from './void';
 import { buildTerrace, type AboutScreen } from './terrace';
 import { PAPER, type SketchKind } from './textures';
 import { TextureFactory } from './texfactory';
@@ -15,6 +20,8 @@ export interface CorridorCallbacks {
   onProgress?(t: number): void;
   /** The camera went into (true) or came back out of (false) the office at the end of the corridor. */
   onOffice?(inside: boolean): void;
+  /** A trophy of the education room was clicked. */
+  onTrophy?(index: number): void;
 }
 export interface CorridorOptions {
   /** Main line of the sign over the front door. */
@@ -25,6 +32,15 @@ export interface CorridorOptions {
   projects?: string[];
   /** What the laptop on the about room's balcony shows from afar. */
   about?: AboutScreen;
+  /** The first slide on the TV of the skills room. */
+  slide?: SlideInfo;
+  /** The trophies of the education room, and the sign over them. */
+  trophies?: TrophyInfo[];
+  trophiesTitle?: string;
+  /** The open book on the reception's counter. */
+  book?: BookInfo;
+  /** What the post-it on the desk in the void says. */
+  note?: string;
   /** Never build the inside on its own (capturing the poster, which only shows the street). */
   streetOnly?: boolean;
 }
@@ -40,6 +56,8 @@ const SPACING = 4.5;
 const START_Z = 2.5;
 const BACK_Z = 4.5;
 const OPEN_ANGLE = 1.3;
+/** How far the end door's opening stands in front of the end wall. */
+const END_GAP = 0.006;
 const SKETCHES: SketchKind[] = ['code', 'bug', 'laptop', 'mountains'];
 
 /* the street in front of the building */
@@ -55,13 +73,12 @@ const ENT_H = 2.55;
 const ENT_FAR = 8.6;
 const ENT_NEAR = 6;
 
-/* the balcony behind every door */
+/* the room behind every door */
 const BAL_CAM_Z = 2.2;
-/** The balcony's back wall, where every corridor doorway lands. */
+/** The room's back wall, where every corridor doorway lands. */
 const BAL_DOOR_Z = 3.2;
 /** How close to the doorway plane the camera gets before it is moved into the other scene. */
 const CROSS = 0.08;
-const BAL_RAIL_Z = -2;
 
 /* the laptop on the about room's balcony: the camera ends in front of it and the page is laid over its
    display, so these numbers go with the size of .sk-page there (sketch.css) */
@@ -69,6 +86,15 @@ const LAPTOP_EYE = 0.95;
 const LAPTOP_CAM_Z = 0.947;
 /** Screens too narrow or low for that keep the page beside the view. */
 const LAPTOP_VIEW = '(min-aspect-ratio: 7/5) and (min-height: 480px)';
+
+/* the TV of the skills room, straight ahead: its 2.4 x 1.35 m display fills 72% of the view's height */
+const TV_VIEW = LAPTOP_VIEW;
+const TV_CAM_Z = -1.34;
+
+/* the book on the reception's counter leans back 35°; its 0.60 x 0.40 m spread fills 74% of the view's height */
+const BOOK_VIEW = LAPTOP_VIEW;
+const BOOK_CAM = new THREE.Vector3(0, 1.438, -0.2315);
+const BOOK_PITCH = (-35 * Math.PI) / 180;
 
 /* the whiteboard of the projects room, the same way: the walk goes round the table's left end and stops
    where the board's white area fills 72% of the view's height */
@@ -81,7 +107,6 @@ const BOARD_WALK = new THREE.CubicBezierCurve3(
   new THREE.Vector3(-4.1, EYE, -0.6),
   new THREE.Vector3(BOARD_X, 1.966, -1.4635),
 );
-const BAL_W = 9;
 
 /** Height of the slate cladding along the foot of the inside walls. */
 const WAINSCOT_H = 1;
@@ -99,6 +124,16 @@ const OFFICE_PAINT = 0xf7dfae;
 const doorSide = (index: number): -1 | 1 => (index % 2 === 0 ? -1 : 1);
 const doorZ = (index: number) => FIRST_DOOR - index * SPACING;
 
+/** Most pixels drawn per frame. */
+const MAX_PIXELS = 5e6;
+/** Background work per frame, in ms; a piece that has begun is finished. */
+const SLICE_MS = 5;
+/** How long the camera waits in front of a door for a room that is not ready yet, before it opens it anyway. */
+const DOOR_WAIT = 4;
+
+/** The page shows the scene after this many ms even if it is not complete (see SketchApp). */
+const LOADER_WAIT = 7500;
+
 type Mode = 'idle' | 'walking' | 'opening' | 'inside' | 'exiting';
 
 interface Door {
@@ -114,11 +149,23 @@ interface Door {
   signPivot: THREE.Object3D;
   hover: number;
   open: number;
-  /** Corridor space → balcony space, through this doorway. */
-  toBalcony: THREE.Matrix4;
-  fromBalcony: THREE.Matrix4;
+  /** Corridor space → room space, through this doorway. */
+  toRoom: THREE.Matrix4;
+  fromRoom: THREE.Matrix4;
   /** x of the doorway plane in the corridor. */
   doorX: number;
+}
+
+/** A scene of its own, built and put on the GPU in the background before it is first shown. */
+interface Room {
+  id: RoomId | 'office';
+  scene: THREE.Scene;
+  /** Where in the corridor it is entered. */
+  z: number;
+  /** Drawn, uploaded and compiled: showing it costs nothing but drawing it. */
+  warm: boolean;
+  /** Set once it is being prepared. */
+  warming: Promise<void> | null;
 }
 
 interface Tween {
@@ -131,6 +178,8 @@ interface Tween {
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+/** From -1..1 to pixels, kept on screen. */
+const onScreen = (v: number, size: number) => clamp((v * 0.5 + 0.5) * size, 0, size);
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
 
@@ -148,22 +197,44 @@ export class Corridor {
   /** Drawings waiting to be uploaded to the GPU, one per task. */
   private uploadQueue: THREE.Texture[] = [];
   private uploading = false;
-  /** Scenes (and the target they render to) whose shaders are compiled ahead of their first draw. */
-  private compileQueue: { scene: THREE.Scene; target: THREE.WebGLRenderTarget | null }[] = [];
-  private compiling = false;
+  private readonly sent = new WeakSet<THREE.Source>();
   /** Every render uses one clipping plane, so every scene shares the same shader variants. */
   private readonly noClip = [new THREE.Plane(new THREE.Vector3(0, 0, -1), 1e5)];
   private texTimer = 0;
-  /** The corridor and the balcony are built on first interaction or when the page goes idle. */
+  /** The steps that build the corridor, until all are done. */
+  private interiorSteps: Generator<void> | null = null;
   private interior = false;
+  /** Street and corridor are on the GPU: from here on the work goes in slices, one per frame. */
+  private loaded = false;
+  private readonly rooms: Room[] = [];
+  /** Work waiting for its turn, one piece per frame once loaded. */
+  private slices: (() => void)[] = [];
+  private frameNo = 0;
+  private working = false;
+  private workUntil = 0;
+  /** The room behind the door the camera is walking to. */
+  private wanted: Room | null = null;
+  /** Everything inside the front doors; not drawn while they are shut. */
+  private readonly inside = new THREE.Group();
+  /** A camera and a one-pixel target for drawing things once, unseen, so they are on the GPU. */
+  private readonly warmCam = new THREE.PerspectiveCamera();
+  private readonly warmRT = new THREE.WebGLRenderTarget(1, 1);
+  private busy = false;
+  private readonly maxRatio: number;
+  private readonly streetOnly: boolean;
+  private readonly born = performance.now();
+  private readonly corner = new THREE.Vector4();
+  private readonly step = new THREE.Vector3();
   private doorDefs: DoorDef[];
   private readonly endZ: number;
   /** Set when something changed and the next frame must be drawn. */
   private needsRender = true;
   /** Set when the pointer moved, so hover is picked again. */
   private pointerMoved = false;
-  /** The balcony every door opens onto; rendered instead of the corridor while inside. */
-  private readonly balcony = new THREE.Scene();
+  /** The reception behind the contact door. */
+  private readonly reception = new THREE.Scene();
+  private bookPages: THREE.MeshBasicMaterial | null = null;
+  private book: BookInfo;
   /** The meeting room behind the projects door. */
   private readonly meeting = new THREE.Scene();
   private meetingBoard: THREE.MeshBasicMaterial | null = null;
@@ -173,7 +244,18 @@ export class Corridor {
   private laptopScreen: THREE.MeshBasicMaterial | null = null;
   private about: AboutScreen;
   /** What the camera stands right in front of, with the page laid over it: there it must not sway. */
-  private closeTo: 'laptop' | 'board' | null = null;
+  private closeTo: 'laptop' | 'board' | 'tv' | 'trophy' | 'book' | null = null;
+  /** The trophy room behind the education door. */
+  private readonly trophyRoom = new THREE.Scene();
+  private trophyParts: TrophyParts | null = null;
+  private trophies: TrophyInfo[];
+  private trophiesTitle: string;
+  /** Changes whenever the camera is sent somewhere else, so an older glide between trophies stops. */
+  private trophyMove = 0;
+  /** The presentation room behind the skills door. */
+  private readonly studio = new THREE.Scene();
+  private tvScreen: THREE.MeshBasicMaterial | null = null;
+  private slide: SlideInfo;
   /** A door asked for while the camera was still backing out of another room. */
   private nextDoor: RoomId | null = null;
   private active: THREE.Scene = this.scene;
@@ -182,19 +264,12 @@ export class Corridor {
   private entranceSignMat: THREE.MeshBasicMaterial | null = null;
   private readonly entranceName: string;
   private entranceLabel: string;
-  /** Resolves once street and inside are drawn, on the GPU and rendered once (the street alone with streetOnly). */
+  /** Resolves once street and corridor are drawn, on the GPU and rendered once (the street alone with streetOnly); the rooms follow in the background. */
   readonly ready: Promise<unknown>;
-  /** The balcony's sign for every door label, drawn ahead so none is made while walking through a door. */
-  private readonly balconySigns = new Map<string, THREE.Texture>();
-  /** The door whose name the balcony's sign shows. */
-  private signDoor: Door | null = null;
-  private cloudWait = 0;
   private entranceOpen = 0;
   private hoverEntrance = false;
-  private balconySignMat: THREE.MeshBasicMaterial | null = null;
-  private readonly clouds: { mesh: THREE.Mesh; speed: number; span: number }[] = [];
 
-  /* the doorway portal: the balcony rendered from where the camera would stand behind the door */
+  /* the doorway portal: the room rendered from where the camera would stand behind the door */
   private readonly portalRT: THREE.WebGLRenderTarget;
   private readonly portalMat: THREE.ShaderMaterial;
   private readonly portalCam = new THREE.PerspectiveCamera();
@@ -214,8 +289,12 @@ export class Corridor {
   private hovered: Door | null = null;
   /** The office behind the door at the end of the corridor, built on first visit. */
   private readonly office = new THREE.Scene();
-  private officeBuilt = false;
   private officeIn = false;
+  /** The void behind the end door: it never stops drifting while it can be seen. */
+  private voidParts: ReturnType<typeof buildVoid> | null = null;
+  private note: string;
+  /** Corridor space → void space, through the end door. */
+  private readonly toVoid = new THREE.Matrix4();
   private hoverOffice = false;
   private endPivot: THREE.Object3D | null = null;
   private endMat: THREE.MeshBasicMaterial | null = null;
@@ -251,9 +330,15 @@ export class Corridor {
   constructor(host: HTMLElement, doors: DoorDef[], cb: CorridorCallbacks, opts: CorridorOptions = {}) {
     this.host = host;
     this.cb = cb;
+    this.streetOnly = opts.streetOnly === true;
     this.entranceName = opts.name ?? 'Edwin Villalta';
     this.entranceLabel = opts.entrance ?? 'Portfolio';
     this.projects = opts.projects ?? [];
+    this.trophies = opts.trophies ?? [];
+    this.trophiesTitle = opts.trophiesTitle ?? '';
+    this.note = opts.note ?? '';
+    this.book = opts.book ?? { title: '', lines: [] };
+    this.slide = opts.slide ?? { kicker: '', title: '', items: [] };
     this.about = opts.about ?? { name: this.entranceName, role: '', lines: [] };
     this.reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -280,9 +365,10 @@ export class Corridor {
     const gpu = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '';
     const software = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(gpu);
     const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
-    const lowPower = software || memory <= 4;
+    // some browsers (Brave) report less memory than there is, at random, so only very little counts
+    const lowPower = software || memory <= 2;
     this.textures.setScale(lowPower || coarse ? 0.5 : 1);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, software ? 1 : coarse || lowPower ? 1.5 : 2));
+    this.maxRatio = Math.min(window.devicePixelRatio || 1, software ? 1 : coarse || lowPower ? 1.5 : 2);
     renderer.setClearColor(PAPER);
     this.textures.setAnisotropy(software ? 1 : renderer.capabilities.getMaxAnisotropy());
 
@@ -338,9 +424,15 @@ export class Corridor {
     this.doorDefs = doors.slice();
     this.endZ = endZ;
     this.buildFacade();
+    this.scene.add(this.inside);
+    this.warmCam.layers.set(1);
+    // the clipping state is part of every shader variant, and only a render sets it
+    renderer.clippingPlanes = this.noClip;
+    renderer.setRenderTarget(this.warmRT);
+    renderer.render(new THREE.Scene(), this.warmCam);
+    renderer.setRenderTarget(null);
     // the street's drawings are asked for first, the inside's right behind them
-    this.ready = opts.streetOnly ? this.drawnIn([this.scene]) : Promise.resolve().then(() => this.prepareInterior());
-    this.compileQueue.push({ scene: this.scene, target: null });
+    this.ready = opts.streetOnly ? this.drawnIn(this.scene) : this.nextTurn().then(() => this.prepareInterior());
 
     // white flash glued to the camera
     this.flashMat = new THREE.MeshBasicMaterial({
@@ -376,13 +468,19 @@ export class Corridor {
 
   /* ------------------------------------------------------------- public API */
 
-  setLabels(doors: DoorDef[], projects = this.projects, about = this.about): void {
+  setLabels(doors: DoorDef[], projects = this.projects, about = this.about, slide = this.slide, book = this.book): void {
     const label = (list: DoorDef[]) => list.find((d) => d.id === 'projects')?.label ?? '';
     const sameBoard = label(doors) === label(this.doorDefs) && projects.join() === this.projects.join();
     this.doorDefs = doors.slice();
     this.projects = projects;
     const sameScreen = JSON.stringify(about) === JSON.stringify(this.about);
     this.about = about;
+    const sameSlide = JSON.stringify(slide) === JSON.stringify(this.slide);
+    this.slide = slide;
+    const sameBook = JSON.stringify(book) === JSON.stringify(this.book);
+    this.book = book;
+    if (this.bookPages && !sameBook) this.swapMap(this.bookPages, this.tex('contactBook', book));
+    if (this.tvScreen && !sameSlide) this.swapMap(this.tvScreen, this.tex('slide', slide));
     if (this.laptopScreen && !sameScreen) this.swapMap(this.laptopScreen, this.tex('aboutScreen', about));
     if (this.meetingBoard && !sameBoard) this.swapMap(this.meetingBoard, this.tex('whiteboard', label(doors), projects));
     for (const def of doors) {
@@ -391,9 +489,49 @@ export class Corridor {
       d.def = def;
       this.swapMap(d.signMat, this.tex('sign', def.label, 100 + d.index));
     }
-    if (this.interior) doors.forEach((def) => this.balconySign(def.label));
-    if (this.current) this.setBalconySign(this.current);
     this.setEntranceLabel(this.entranceLabel);
+  }
+
+  /** The trophies in another language; there are as many as before. */
+  setTrophies(items: TrophyInfo[], title: string): void {
+    const old = this.trophies;
+    const oldTitle = this.trophiesTitle;
+    this.trophies = items;
+    this.trophiesTitle = title;
+    const parts = this.trophyParts;
+    if (!parts) return;
+    items.forEach((t, i) => {
+      if (parts.plaques[i] && (t.label !== old[i]?.label || t.meta !== old[i]?.meta)) this.swapMap(parts.plaques[i], this.tex('plaque', t.label, t.meta, 510 + i));
+    });
+    if (title !== oldTitle) this.swapMap(parts.heading, this.tex('trophyBanner', title));
+  }
+
+  /** The post-it on the desk in the void, in another language. */
+  setNote(text: string): void {
+    if (text === this.note) return;
+    this.note = text;
+    if (this.voidParts) this.swapMap(this.voidParts.note, this.tex('postit', { text }));
+  }
+
+  /** Glide up to trophy `i`, or back to where the whole row is in view (null). */
+  async focusTrophy(i: number | null): Promise<void> {
+    if (this.mode !== 'inside' || this.active !== this.trophyRoom) return;
+    if (i !== null && !matchMedia(LAPTOP_VIEW).matches) return;
+    const move = ++this.trophyMove;
+    const from = this.camera.position.clone();
+    const to = i === null ? new THREE.Vector3(0, EYE, BAL_CAM_Z) : new THREE.Vector3(trophyX(i, this.trophies.length) + 0.42, 1.2, TROPHY_Z + 1.35);
+    this.closeTo = 'trophy';
+    await this.tween(i === null || from.z > 1 ? 1.3 : 0.8, (k) => {
+      if (move === this.trophyMove) this.camera.position.lerpVectors(from, to, k);
+    });
+    if (move === this.trophyMove && i === null) this.closeTo = null;
+  }
+
+  private pickTrophy(): number | null {
+    if (this.mode !== 'inside' || this.active !== this.trophyRoom || !this.trophyParts) return null;
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    const hit = this.raycaster.intersectObjects(this.trophyParts.targets, false)[0];
+    return hit ? (hit.object.userData.trophy as number) : null;
   }
 
   /** Redraw the sign over the front door (language switch). */
@@ -442,16 +580,18 @@ export class Corridor {
       }
     };
     this.scene.traverse(visit);
-    this.balcony.traverse(visit);
+    this.reception.traverse(visit);
     this.meeting.traverse(visit);
     this.terrace.traverse(visit);
+    this.studio.traverse(visit);
+    this.trophyRoom.traverse(visit);
     this.office.traverse(visit);
     geos.forEach((g) => g.dispose());
     mats.forEach((m) => m.dispose());
     texs.forEach((t) => t.dispose());
-    this.balconySigns.forEach((t) => t.dispose());
     clearTimeout(this.texTimer);
     this.portalRT.dispose();
+    this.warmRT.dispose();
     this.textures.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
@@ -495,24 +635,27 @@ export class Corridor {
     this.uploadQueue.push(tex);
     if (this.uploading) return;
     this.uploading = true;
-    this.nextTask(this.uploadStep);
+    this.turn(this.uploadStep);
   }
 
-  /** Upload one drawing, then yield; a frame is drawn once the burst is in. */
+  /** Upload one drawing, then yield. */
   private uploadStep = (): void => {
     if (this.disposed) return;
-    const tex = this.uploadQueue.shift();
-    if (!tex) {
-      this.uploading = false;
-      this.texArrived();
-      return;
+    let tex: THREE.Texture | undefined;
+    while ((tex = this.uploadQueue.shift())) {
+      // a second texture over a drawing already on the GPU costs nothing: go on with the next
+      const again = this.sent.has(tex.source);
+      this.sent.add(tex.source);
+      this.renderer.initTexture(tex);
+      tex.userData.uploaded = true;
+      const waiters = tex.userData.waiters as (() => void)[] | undefined;
+      tex.userData.waiters = undefined;
+      waiters?.forEach((f) => f());
+      if (!again) break;
     }
-    this.renderer.initTexture(tex);
-    tex.userData.uploaded = true;
-    const waiters = tex.userData.waiters as (() => void)[] | undefined;
-    tex.userData.waiters = undefined;
-    waiters?.forEach((f) => f());
-    this.nextTask(this.uploadStep);
+    if (tex) return this.turn(this.uploadStep);
+    this.uploading = false;
+    this.texArrived();
   };
 
   /** Run `fn` in a task of its own, after input is handled where the browser can tell. */
@@ -522,20 +665,44 @@ export class Corridor {
     else setTimeout(fn, 0);
   }
 
-  /** Compile one queued scene's shaders per task, without waiting for them. */
-  private compileStep = (): void => {
-    if (this.disposed) return;
-    const job = this.compileQueue.shift();
-    if (!job) {
-      this.compiling = false;
+  /** Run `fn` when there is room for it: at once in its own task while loading, later one per frame and never while a door moves. */
+  private turn(fn: () => void): void {
+    if (this.loaded) this.slices.push(fn);
+    else this.nextTask(fn);
+  }
+
+  private nextTurn(): Promise<void> {
+    return new Promise((resolve) => this.turn(resolve));
+  }
+
+  /** A turn for work on room `r`, which lets the room the camera is walking to go first. */
+  private async roomTurn(r: Room | null): Promise<void> {
+    while (r && this.wanted && this.wanted !== r && !this.wanted.warm) await this.warm(this.wanted);
+    await this.nextTurn();
+  }
+
+  /** Do waiting work, each piece in its own task, until this frame's share is used up. */
+  private work = (): void => {
+    if (this.disposed || !this.slices.length || this.onTheMove() || performance.now() > this.workUntil) {
+      this.working = false;
       return;
     }
-    const r = this.renderer;
-    r.setRenderTarget(job.target);
-    void r.compileAsync(job.scene, this.camera).catch(() => undefined);
-    r.setRenderTarget(null);
-    this.nextTask(this.compileStep);
+    this.slices.shift()!();
+    this.nextTask(this.work);
   };
+
+  /** Whether the camera is going through a door or gliding in a room that is complete; background work waits then. */
+  private onTheMove(): boolean {
+    if (this.mode === 'opening' || this.mode === 'exiting') {
+      // a room opened before it was ready still has to fill in
+      return this.rooms.every((r) => r.warm || !r.warming || !this.showing(r));
+    }
+    return this.mode === 'inside' && this.tweens.length > 0;
+  }
+
+  private showing(r: Room): boolean {
+    return (r.id === 'office' && this.endOpen > 0) || this.active === r.scene || this.doors.some((d) => d.def.id === r.id && d.open > 0);
+  }
 
   /** A texture from the worker-backed factory. */
   private tex: TextureFactory['get'] = (name, ...args) => this.textures.get(name, ...args);
@@ -567,29 +734,29 @@ export class Corridor {
       const wall = this.tiled(wallTex, len, H, H, H, { color: PLASTER });
       wall.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
       wall.position.set((side * W) / 2, H / 2, midZ);
-      this.scene.add(wall);
+      this.inside.add(wall);
     }
 
     const floorMesh = this.tiled(this.tex('floorTile'), W, len, 1.6, 1.6);
     floorMesh.rotation.x = -Math.PI / 2;
     floorMesh.position.set(0, 0, midZ);
-    this.scene.add(floorMesh);
+    this.inside.add(floorMesh);
 
     // the runner starts past the swing of the front doors
     const [runA, runB] = [BACK_Z - 1.3, endZ + 0.6];
     const runner = this.tiled(this.tex('runner'), 1.3, runA - runB, 1.3, 1.3);
     runner.rotation.x = -Math.PI / 2;
     runner.position.set(0, 0.008, (runA + runB) / 2);
-    this.scene.add(runner);
+    this.inside.add(runner);
 
     const ceilMesh = this.tiled(this.tex('ceiling'), W, len, W, 2.5);
     ceilMesh.rotation.x = Math.PI / 2;
     ceilMesh.position.set(0, H, midZ);
-    this.scene.add(ceilMesh);
+    this.inside.add(ceilMesh);
 
     const end = this.tiled(wallTex, W, H, H, H, { color: PLASTER });
     end.position.set(0, H / 2, endZ);
-    this.scene.add(end);
+    this.inside.add(end);
     // the back of the corridor is the facade, built in buildFacade()
 
     this.buildEndDoor(endZ);
@@ -599,7 +766,7 @@ export class Corridor {
       const rot = side < 0 ? Math.PI / 2 : -Math.PI / 2;
       let from = BACK_Z;
       const run = (to: number) => {
-        this.wainscot(this.scene, from - to, (side * W) / 2, (from + to) / 2, rot);
+        this.wainscot(this.inside, from - to, (side * W) / 2, (from + to) / 2, rot);
       };
       this.doorDefs.forEach((_, i) => {
         if (doorSide(i) !== side) return;
@@ -608,9 +775,9 @@ export class Corridor {
       });
       run(endZ);
       const endGap = (DOOR_W * 1.1) / 2 + 0.03;
-      this.wainscot(this.scene, W / 2 - endGap, (side * (W / 2 + endGap)) / 2, endZ, 0);
+      this.wainscot(this.inside, W / 2 - endGap, (side * (W / 2 + endGap)) / 2, endZ, 0);
       const frontGap = ENT_W / 2 + 0.03;
-      this.wainscot(this.scene, W / 2 - frontGap, (side * (W / 2 + frontGap)) / 2, BACK_Z - 0.01, Math.PI);
+      this.wainscot(this.inside, W / 2 - frontGap, (side * (W / 2 + frontGap)) / 2, BACK_Z - 0.01, Math.PI);
     }
 
     // pencil lines along the corners
@@ -629,14 +796,14 @@ export class Corridor {
       lineGeo,
       new THREE.LineBasicMaterial({ color: 0x2a2826, transparent: true, opacity: 0.6 }),
     );
-    this.scene.add(lines);
+    this.inside.add(lines);
   }
 
   /**
    * A run of slate cladding with a pale rail on top, centred at the foot of a wall at (x, z) that
    * faces +z turned by `rot`. It stays within 22 mm of the wall, behind the door frames (30 mm).
    */
-  private wainscot(scene: THREE.Scene, len: number, x: number, z: number, rot: number): void {
+  private wainscot(scene: THREE.Object3D, len: number, x: number, z: number, rot: number): void {
     const g = new THREE.Group();
     // three whole boards of the cladding's four
     const clad = this.tiled(this.tex('cladding'), len, WAINSCOT_H, 1.8, (WAINSCOT_H * 4) / 3);
@@ -834,165 +1001,48 @@ export class Corridor {
     s.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x2a2826, transparent: true, opacity: 0.6 })));
   }
 
-  /** The balcony behind every door: pavers, rendered side walls, iron railing, planters, a skyline, clouds and hanging sketches. */
-  private buildBalcony(): void {
-    const b = this.balcony;
-    b.background = new THREE.Color(PAPER);
-    b.fog = new THREE.Fog(PAPER, 22, 80);
-
-    const floor = this.tiled(this.tex('paver'), BAL_W, 6, 2, 2);
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.set(0, 0, 0.5);
-    b.add(floor);
-
-    const stucco = this.tex('stucco');
-    for (const sgn of [-1, 1]) {
-      const wall = this.tiled(stucco, 5.2, 3.4, 3.4, 3.4);
-      wall.rotation.y = sgn < 0 ? Math.PI / 2 : -Math.PI / 2;
-      wall.position.set((sgn * BAL_W) / 2, 1.7, 0.6);
-      b.add(wall);
-    }
-    // overhead beam
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(BAL_W, 0.22, 0.3), new THREE.MeshBasicMaterial({ color: 0xf0ede4 }));
-    beam.position.set(0, 3.3, BAL_RAIL_Z + 0.2);
-    b.add(beam);
-
-    const rail = this.tiled(this.tex('ironRail'), BAL_W, 1.15, 1.5, 1.15, { transparent: true, alphaTest: 0.02, side: THREE.DoubleSide });
-    rail.position.set(0, 0.575, BAL_RAIL_Z);
-    b.add(rail);
-    const top = new THREE.Mesh(new THREE.BoxGeometry(BAL_W, 0.05, 0.08), new THREE.MeshBasicMaterial({ color: 0x3a4048 }));
-    top.position.set(0, 1.16, BAL_RAIL_Z);
-    b.add(top);
-
-    // concrete planters in the corners, lower than the railing so the skyline stays clear
-    const flowers = this.basic(this.tex('flowers'), { transparent: true });
-    const planter = { w: 1.9, h: 0.4, d: 0.5, z: BAL_RAIL_Z + 0.45 };
-    for (const sgn of [-1, 1]) {
-      const x = sgn * (BAL_W / 2 - planter.w / 2 - 0.1);
-      const tub = this.cladBox(this.tex('concrete'), planter.w, planter.h, planter.d, planter.h * 4, planter.h, 0x7a5a40);
-      tub.position.set(x, planter.h / 2, planter.z);
-      b.add(tub);
-      const plants = new THREE.Mesh(new THREE.PlaneGeometry(planter.w, planter.w * 0.33), flowers);
-      plants.position.set(x, planter.h + planter.w * 0.155, planter.z + 0.1);
-      plants.scale.x = sgn;
-      b.add(plants);
-    }
-
-    // the city: a near and a far row of buildings below the balcony
-    const near = this.tiled(this.tex('skyline', 89, 1), 80, 10, 40, 10, { transparent: true, alphaTest: 0.02 });
-    near.position.set(0, -1, -30);
-    b.add(near);
-    const far = this.tiled(this.tex('skyline', 131, 0.55), 160, 15, 60, 15, { transparent: true, alphaTest: 0.02, opacity: 0.8 });
-    far.position.set(0, 0.5, -58);
-    b.add(far);
-
-    // treetops at the buildings' feet, seen between the bars of the railing
-    const trees = this.basic(this.tex('shrubs'), { transparent: true });
-    for (let i = 0; i < 7; i++) {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(14, 5.25), trees);
-      m.position.set((i - 3) * 12.8, -6.6, -24 - (i % 2) * 0.5);
-      m.scale.x = i % 2 ? -1 : 1;
-      b.add(m);
-    }
-
-    const sun = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), this.basic(this.tex('sun'), { transparent: true, alphaTest: 0.02, fog: false }));
-    sun.position.set(13, 12, -60);
-    b.add(sun);
-    for (let i = 0; i < 7; i++) {
-      const span = 70;
-      const c = new THREE.Mesh(
-        new THREE.PlaneGeometry(7 + (i % 3) * 2, 3.5 + (i % 3)),
-        this.basic(this.tex('cloud', 600 + (i % 3)), { transparent: true, alphaTest: 0.02, fog: false }),
-      );
-      c.position.set(-span / 2 + (i / 7) * span, 7 + (i % 3) * 2.4, -38 - (i % 2) * 10);
-      b.add(c);
-      this.clouds.push({ mesh: c, speed: 0.25 + (i % 3) * 0.12, span });
-    }
-
-    // a string of sketches hanging between the walls
-    const pts: number[] = [];
-    const sag = (x: number) => 2.75 - 0.35 * (1 - Math.pow((2 * x) / (BAL_W - 0.4), 2));
-    for (let i = 0; i < 40; i++) {
-      const x1 = -BAL_W / 2 + 0.2 + (i / 40) * (BAL_W - 0.4);
-      const x2 = -BAL_W / 2 + 0.2 + ((i + 1) / 40) * (BAL_W - 0.4);
-      pts.push(x1, sag(x1), BAL_RAIL_Z + 0.4, x2, sag(x2), BAL_RAIL_Z + 0.4);
-    }
-    // the beam's edges
-    for (const y of [3.19, 3.41]) pts.push(-BAL_W / 2, y, BAL_RAIL_Z + 0.356, BAL_W / 2, y, BAL_RAIL_Z + 0.356);
-    const frames = [-3.4, -0.9, 1.5, 3.3];
-    frames.forEach((x, i) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), this.basic(this.tex('framed', SKETCHES[i % SKETCHES.length], 300 + (i % SKETCHES.length))));
-      m.position.set(x, sag(x) - 0.4, BAL_RAIL_Z + 0.4);
-      m.rotation.z = (i % 2 ? 1 : -1) * 0.05;
-      b.add(m);
-      pts.push(x, sag(x), BAL_RAIL_Z + 0.4, x, sag(x) - 0.09, BAL_RAIL_Z + 0.4);
-    });
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    b.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x2a2826, transparent: true, opacity: 0.6 })));
-
-    // the room's name, hanging from the beam
-    this.balconySignMat = this.basic(this.tex('sign', ' ', 800), { transparent: true, alphaTest: 0.02, side: THREE.DoubleSide });
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.85), this.balconySignMat);
-    sign.position.set(-2.3, 2.95, BAL_RAIL_Z + 0.25);
-    b.add(sign);
-
-    // back wall with the doorway every corridor door lands in
-    const wallH = 3.4;
-    const sideW = BAL_W / 2 - DOOR_W / 2;
-    const both = { side: THREE.DoubleSide };
-    for (const sgn of [-1, 1]) {
-      const m = this.tiled(stucco, sideW, wallH, wallH, wallH, both);
-      m.rotation.y = Math.PI;
-      m.position.set(sgn * (DOOR_W / 2 + sideW / 2), wallH / 2, BAL_DOOR_Z);
-      b.add(m);
-    }
-    const over = this.tiled(stucco, DOOR_W, wallH - DOOR_H, wallH, wallH, both);
-    over.rotation.y = Math.PI;
-    over.position.set(0, DOOR_H + (wallH - DOOR_H) / 2, BAL_DOOR_Z);
-    b.add(over);
-    const fp: number[] = [];
-    const fz = BAL_DOOR_Z - 0.012;
-    for (const o of [0, 0.03]) {
-      const hw = DOOR_W / 2 + o;
-      fp.push(-hw, 0, fz, -hw, DOOR_H + o, fz, hw, 0, fz, hw, DOOR_H + o, fz, -hw, DOOR_H + o, fz, hw, DOOR_H + o, fz);
-    }
-    const fgeo = new THREE.BufferGeometry();
-    fgeo.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3));
-    b.add(new THREE.LineSegments(fgeo, new THREE.LineBasicMaterial({ color: 0x2a2826, transparent: true, opacity: 0.6 })));
-  }
-
-  private balconySign(label: string): THREE.Texture {
-    let tex = this.balconySigns.get(label);
-    if (!tex) this.balconySigns.set(label, (tex = this.tex('sign', label, 800 + this.balconySigns.size)));
-    return tex;
-  }
-
-  private setBalconySign(d: Door): void {
-    const mat = this.balconySignMat;
-    if (!mat) return;
-    this.signDoor = d;
-    const tex = this.balconySign(d.def.label);
-    void this.whenUploaded(tex).then(() => {
-      if (this.disposed || this.signDoor !== d) return;
-      mat.map = tex;
-      mat.visible = true;
-      this.invalidate();
-    });
-  }
-
-  /** The rooms of their own: the projects' meeting room and the about balcony. */
-  private buildRooms(): void {
-    const label = this.doorDefs.find((d) => d.id === 'projects')?.label ?? '';
+  /** Build one room, a step at a time; what it shows is brought up to date if the language changed on the way. */
+  private *buildRoom(id: Room['id']): Generator<void> {
     const kit = { tex: this.tex, basic: this.basic.bind(this), tiled: this.tiled.bind(this) };
-    this.meetingBoard = buildMeetingRoom(this.meeting, kit, this.projects, label).board;
-    this.laptopScreen = buildTerrace(this.terrace, kit, this.about).screen;
+    if (id === 'projects') {
+      const label = this.doorDefs.find((d) => d.id === 'projects')?.label ?? '';
+      const projects = this.projects;
+      this.meetingBoard = (yield* buildMeetingRoom(this.meeting, kit, projects, label)).board;
+      const now = this.doorDefs.find((d) => d.id === 'projects')?.label ?? '';
+      if (now !== label || this.projects !== projects) this.swapMap(this.meetingBoard, this.tex('whiteboard', now, this.projects));
+    } else if (id === 'about') {
+      const about = this.about;
+      this.laptopScreen = (yield* buildTerrace(this.terrace, kit, about)).screen;
+      if (this.about !== about) this.swapMap(this.laptopScreen, this.tex('aboutScreen', this.about));
+    } else if (id === 'skills') {
+      const slide = this.slide;
+      this.tvScreen = (yield* buildStudio(this.studio, kit, slide)).tv;
+      if (this.slide !== slide) this.swapMap(this.tvScreen, this.tex('slide', this.slide));
+    } else if (id === 'education') {
+      const [items, title] = [this.trophies, this.trophiesTitle];
+      const parts = yield* buildTrophies(this.trophyRoom, kit, items, title);
+      this.trophyParts = parts;
+      const [now, nowTitle] = [this.trophies, this.trophiesTitle];
+      if (now !== items) {
+        this.trophies = items;
+        this.trophiesTitle = title;
+        this.setTrophies(now, nowTitle);
+      }
+    } else if (id === 'contact') {
+      const book = this.book;
+      this.bookPages = (yield* buildReception(this.reception, kit, book)).book;
+      if (this.book !== book) this.swapMap(this.bookPages, this.tex('contactBook', this.book));
+    } else {
+      this.voidParts = buildVoid(this.office, kit, { text: this.note });
+    }
   }
 
   /** What a door opens onto. */
   private roomBehind(d: Door): THREE.Scene {
     if (d.def.id === 'projects') return this.meeting;
-    return d.def.id === 'about' ? this.terrace : this.balcony;
+    if (d.def.id === 'skills') return this.studio;
+    if (d.def.id === 'education') return this.trophyRoom;
+    return d.def.id === 'about' ? this.terrace : this.reception;
   }
 
   /** Move the camera (and the flash glued to it) into `scene`. */
@@ -1016,16 +1066,16 @@ export class Corridor {
     const doorX = wallX + inward * 0.006;
     doorway.rotation.y = faceRot;
     doorway.position.set(doorX, DOOR_H / 2, z);
-    this.scene.add(doorway);
+    this.inside.add(doorway);
 
-    // doorway frame C (local -z points through the wall) → balcony door frame B
+    // doorway frame C (local -z points through the wall) → room door frame B
     const c = new THREE.Matrix4().compose(
       new THREE.Vector3(doorX, 0, z),
       new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -side * (Math.PI / 2)),
       new THREE.Vector3(1, 1, 1),
     );
-    const toBalcony = new THREE.Matrix4().makeTranslation(0, 0, BAL_DOOR_Z).multiply(c.clone().invert());
-    const fromBalcony = toBalcony.clone().invert();
+    const toRoom = new THREE.Matrix4().makeTranslation(0, 0, BAL_DOOR_Z).multiply(c.clone().invert());
+    const fromRoom = toRoom.clone().invert();
 
     const frameW = (DOOR_W * 640) / 512;
     const frameH = (DOOR_H * 1152) / 1024;
@@ -1035,7 +1085,7 @@ export class Corridor {
     );
     frame.rotation.y = faceRot;
     frame.position.set(wallX + inward * 0.03, frameH / 2, z);
-    this.scene.add(frame);
+    this.inside.add(frame);
 
     const pivot = new THREE.Object3D();
     const baseRot = faceRot;
@@ -1048,7 +1098,7 @@ export class Corridor {
     const door = new THREE.Mesh(geo, mat);
     door.userData.doorIndex = index;
     pivot.add(door, this.doorHandle(DOOR_W));
-    this.scene.add(pivot);
+    this.inside.add(pivot);
     this.pickables.push(door);
 
     // projecting sign on a bracket, readable from down the corridor
@@ -1063,7 +1113,7 @@ export class Corridor {
       new THREE.MeshBasicMaterial({ color: 0x3a3632 }),
     );
     bracket.position.set(wallX + inward * 0.65, bracketY, z);
-    this.scene.add(bracket);
+    this.inside.add(bracket);
     const signPivot = new THREE.Object3D();
     signPivot.position.set(wallX + inward * 0.72, bracketY, z);
     const signGeo = new THREE.PlaneGeometry(1.1, 0.55);
@@ -1071,16 +1121,16 @@ export class Corridor {
     const sign = new THREE.Mesh(signGeo, signMat);
     sign.userData.doorIndex = index;
     signPivot.add(sign);
-    this.scene.add(signPivot);
+    this.inside.add(signPivot);
     this.pickables.push(sign);
 
     // the same board, flat on the wall above the door, readable when facing it
     const plaque = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.42), signMat);
     plaque.rotation.y = faceRot;
     plaque.position.set(wallX + inward * 0.035, DOOR_H + 0.4, z);
-    this.scene.add(plaque);
+    this.inside.add(plaque);
 
-    this.doors.push({ def, index, side, z, baseRot, pivot, mat, paint, signMat, signPivot, hover: 0, open: 0, toBalcony, fromBalcony, doorX });
+    this.doors.push({ def, index, side, z, baseRot, pivot, mat, paint, signMat, signPivot, hover: 0, open: 0, toRoom, fromRoom, doorX });
   }
 
   /** A tall steel pull near the free edge of a leaf `width` wide, hinged at x = 0. */
@@ -1114,7 +1164,7 @@ export class Corridor {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
       m.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
       m.position.set((side * W) / 2 - side * 0.012, y, z);
-      this.scene.add(m);
+      this.inside.add(m);
       return m;
     };
 
@@ -1137,7 +1187,7 @@ export class Corridor {
     const pot = (x: number, z: number) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 1.56), potMat);
       m.position.set(x, 0.78, z);
-      this.scene.add(m);
+      this.inside.add(m);
       this.pots.push(m);
     };
     for (const d of this.doors) pot(d.side * (W / 2 - 0.35), d.z - 1.25);
@@ -1157,17 +1207,17 @@ export class Corridor {
   }
 
   private updateTweens(now: number): void {
-    if (!this.tweens.length) return;
-    const done: Tween[] = [];
-    for (const t of this.tweens) {
+    const list = this.tweens;
+    const n = list.length;
+    let kept = 0;
+    for (let i = 0; i < n; i++) {
+      const t = list[i];
       const k = t.dur <= 0 ? 1 : clamp((now - t.start) / t.dur, 0, 1);
       t.fn(t.ease(k));
-      if (k >= 1) done.push(t);
+      if (k >= 1) t.resolve();
+      else list[kept++] = t;
     }
-    if (done.length) {
-      this.tweens = this.tweens.filter((t) => !done.includes(t));
-      done.forEach((t) => t.resolve());
-    }
+    list.length = kept;
   }
 
   private setFlash(v: number): void {
@@ -1190,10 +1240,11 @@ export class Corridor {
       if (token !== this.seq || this.disposed) return;
       this.outOfOffice();
     } else if (this.mode === 'inside' && this.current) {
-      // already on a balcony: fade to white and step back into the corridor first
+      // already in a room: fade to white and step back into the corridor first
       const prev = this.current;
       this.mode = 'exiting';
       this.closeTo = null;
+      this.trophyMove++;
       const from = this.flashMat.opacity;
       await this.tween(0.35, (k) => this.setFlash(lerp(from, 1, k)));
       if (token !== this.seq || this.disposed) return;
@@ -1206,6 +1257,9 @@ export class Corridor {
     }
     this.mode = 'walking';
     this.setHovered(null);
+    const room = this.roomOf(id);
+    this.wanted = room;
+    void this.warm(room);
 
     const fromZ = this.camera.position.z;
     const fromX = this.camera.position.x;
@@ -1228,14 +1282,15 @@ export class Corridor {
       this.reportProgress(z);
     });
     if (token !== this.seq || this.disposed) return;
+    await this.beforeOpening(room);
+    if (token !== this.seq || this.disposed) return;
 
     this.mode = 'opening';
-    this.setBalconySign(d); // before the leaf moves: the sign shows through the doorway
     this.z = this.targetZ = d.z;
     await this.tween(0.75, (k) => (d.open = k), easeOut);
     if (token !== this.seq || this.disposed) return;
 
-    // through the doorway: the balcony is already visible in it, so the camera just walks on
+    // through the doorway: the room is already visible in it, so the camera just walks on
     const crossX = d.doorX - d.side * CROSS; // CROSS in front of the doorway, corridor side
     const leg1 = Math.abs(crossX);
     const p = new THREE.Vector3(0, EYE, BAL_DOOR_Z + CROSS);
@@ -1250,7 +1305,6 @@ export class Corridor {
       if (!crossed) {
         crossed = true;
         this.current = d;
-        this.setBalconySign(d);
         this.show(this.roomBehind(d));
         this.yaw += d.side * (Math.PI / 2);
       }
@@ -1259,7 +1313,6 @@ export class Corridor {
     if (token !== this.seq || this.disposed) return;
     if (!crossed) {
       this.current = d;
-      this.setBalconySign(d);
       this.show(this.roomBehind(d));
       this.yaw = 0;
     }
@@ -1270,6 +1323,19 @@ export class Corridor {
       await this.tween(1.2, (k) => this.camera.position.set(0, lerp(EYE, LAPTOP_EYE, k), lerp(BAL_CAM_Z, LAPTOP_CAM_Z, k)));
       if (token !== this.seq || this.disposed) return;
       this.closeTo = 'laptop';
+    } else if (this.active === this.studio && matchMedia(TV_VIEW).matches) {
+      // down the aisle to the TV
+      await this.tween(1.9, (k) => this.camera.position.set(0, EYE + Math.sin(k * Math.PI * 6) * 0.012 * Math.sin(k * Math.PI) * (this.reduced ? 0 : 1), lerp(BAL_CAM_Z, TV_CAM_Z, k)));
+      if (token !== this.seq || this.disposed) return;
+      this.closeTo = 'tv';
+    } else if (this.active === this.reception && matchMedia(BOOK_VIEW).matches) {
+      // up to the counter, bending over the book
+      await this.tween(1.8, (k) => {
+        this.camera.position.set(0, lerp(EYE, BOOK_CAM.y, k), lerp(BAL_CAM_Z, BOOK_CAM.z, k));
+        this.pitch = BOOK_PITCH * easeInOut(clamp((k - 0.35) / 0.65, 0, 1));
+      });
+      if (token !== this.seq || this.disposed) return;
+      this.closeTo = 'book';
     } else if (this.active === this.meeting && matchMedia(BOARD_VIEW).matches) {
       await this.tween(2.4, (k) => this.walkToBoard(k));
       if (token !== this.seq || this.disposed) return;
@@ -1281,7 +1347,7 @@ export class Corridor {
 
   /** The camera at `k` (0 to 1) of the way from the meeting room's door to its whiteboard, eyes on the board. */
   private walkToBoard(k: number): void {
-    const p = BOARD_WALK.getPoint(k);
+    const p = BOARD_WALK.getPoint(k, this.step);
     const step = this.reduced ? 0 : Math.sin(k * Math.PI * 8) * 0.012 * Math.sin(k * Math.PI);
     this.camera.position.set(p.x, p.y + step, p.z);
     this.yaw = Math.atan2(p.x - BOARD_X, p.z - BOARD_Z) * easeInOut(clamp(k / 0.35, 0, 1));
@@ -1295,7 +1361,9 @@ export class Corridor {
     const d = this.current;
     const token = ++this.seq;
     this.mode = 'exiting';
-    const back = this.closeTo === 'laptop' ? 1.8 : 1.3;
+    const back = this.closeTo === 'tv' ? 2.3 : this.closeTo ? 1.8 : 1.3;
+    this.trophyMove++;
+    this.canvas.style.cursor = '';
     const fromBoard = this.closeTo === 'board';
     this.closeTo = null;
     if (fromBoard) {
@@ -1392,22 +1460,15 @@ export class Corridor {
     return null;
   }
 
-  /** A pale yellow door in the end wall, with light behind it, that leads into the office. */
+  /** A pale yellow door in the end wall, that opens onto the void. */
   private buildEndDoor(endZ: number): void {
     const dw = DOOR_W * 1.1;
-    const glow = new THREE.Mesh(
-      new THREE.PlaneGeometry(dw, DOOR_H),
-      this.basic(this.tex('glow'), { transparent: true, depthWrite: false, fog: false }),
-    );
-    glow.position.set(0, DOOR_H / 2, 0.005);
-    // a warm, lit doorway that only shows once the door swings open
-    const lit = new THREE.Mesh(new THREE.PlaneGeometry(dw, DOOR_H), new THREE.MeshBasicMaterial({ color: 0xfff4dc, fog: false }));
-    lit.position.set(0, DOOR_H / 2, 0);
-    const opening = new THREE.Group();
-    opening.add(lit, glow);
-    opening.position.z = endZ + 0.006;
+    // the void, seen once the door swings open
+    const opening = new THREE.Mesh(new THREE.PlaneGeometry(dw, DOOR_H), this.portalMat);
+    opening.position.set(0, DOOR_H / 2, endZ + END_GAP);
+    this.toVoid.makeTranslation(0, 0, BAL_DOOR_Z - endZ - END_GAP);
     opening.visible = false;
-    this.scene.add(opening);
+    this.inside.add(opening);
     this.endGlow = opening;
     const pivot = new THREE.Object3D();
     pivot.position.set(-dw / 2, 0, endZ + 0.03);
@@ -1417,11 +1478,11 @@ export class Corridor {
     const leaf = new THREE.Mesh(g, this.endMat);
     leaf.userData.office = true;
     pivot.add(leaf, this.doorHandle(dw));
-    this.scene.add(pivot);
+    this.inside.add(pivot);
     const frameH = (DOOR_H * 1152) / 1024;
     const frame = new THREE.Mesh(new THREE.PlaneGeometry((dw * 640) / 512, frameH), this.basic(this.tex('doorFrame'), { transparent: true }));
     frame.position.set(0, frameH / 2, endZ + 0.034);
-    this.scene.add(frame);
+    this.inside.add(frame);
     this.pickables.push(leaf);
     this.endPivot = pivot;
     const sign = new THREE.Mesh(
@@ -1429,7 +1490,7 @@ export class Corridor {
       this.basic(this.tex('sign', '</>', 61), { transparent: true, alphaTest: 0.02 }),
     );
     sign.position.set(0, DOOR_H + 0.38, endZ + 0.04);
-    this.scene.add(sign);
+    this.inside.add(sign);
     const pts: number[] = [];
     for (const o of [0, 0.03]) {
       const x = dw / 2 + o;
@@ -1438,84 +1499,15 @@ export class Corridor {
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    this.scene.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x2a2826, transparent: true, opacity: 0.6 })));
+    this.inside.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x2a2826, transparent: true, opacity: 0.6 })));
   }
 
-  /** A small pencil-drawn study with a desk and a computer, seen from the chair. */
-  private buildOffice(): void {
-    if (this.officeBuilt) return;
-    this.officeBuilt = true;
-    const o = this.office;
-    o.background = new THREE.Color(PAPER);
-    const RW = 5;
-    const RD = 4.4;
-    const RH = 3;
-    const back = -1.7;
-    const midZ = back + RD / 2;
-    const floor = this.tiled(this.tex('floorTile'), RW, RD, 1.6, 1.6);
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.set(0, 0, midZ);
-    o.add(floor);
-    const ceil = this.tiled(this.tex('ceiling'), RW, RD, RW, RD / 2);
-    ceil.rotation.x = Math.PI / 2;
-    ceil.position.set(0, RH, midZ);
-    o.add(ceil);
-    const wallTex = this.tex('stucco');
-    const bw = this.tiled(wallTex, RW, RH, RH, RH, { color: PLASTER });
-    bw.position.set(0, RH / 2, back);
-    o.add(bw);
-    for (const sgn of [-1, 1]) {
-      const w = this.tiled(wallTex, RD, RH, RH, RH, { color: PLASTER });
-      w.rotation.y = sgn < 0 ? Math.PI / 2 : -Math.PI / 2;
-      w.position.set((sgn * RW) / 2, RH / 2, midZ);
-      o.add(w);
-      this.wainscot(o, RD, (sgn * RW) / 2, midZ, w.rotation.y);
-    }
-    this.wainscot(o, RW, 0, back, 0);
-    const wood = new THREE.MeshBasicMaterial({ color: 0xc99a68 });
-    const dark = new THREE.MeshBasicMaterial({ color: 0x3a3632 });
-    const box = (w: number, h: number, d: number, x: number, y: number, z: number, m = wood) => {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-      b.position.set(x, y, z);
-      o.add(b);
-    };
-    // desk
-    box(2.3, 0.06, 0.85, 0, 0.75, -1.05);
-    for (const x of [-1.08, 1.08]) for (const z of [-1.4, -0.7]) box(0.06, 0.72, 0.06, x, 0.36, z);
-    // monitor on its stand
-    box(0.98, 0.62, 0.05, 0, 1.2, -1.25, dark);
-    box(0.08, 0.3, 0.05, 0, 0.92, -1.29, dark);
-    box(0.36, 0.02, 0.2, 0, 0.79, -1.27, dark);
-    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.56), this.basic(this.tex('terminal'), { fog: false }));
-    screen.position.set(0, 1.2, -1.222);
-    o.add(screen);
-    const plane = (kind: 'mug' | 'plant' | 'lamp' | 'poster' | 'window' | 'keyboard', w: number, h: number, x: number, y: number, z: number) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), this.basic(this.tex('prop', kind), { transparent: true, alphaTest: 0.02 }));
-      m.position.set(x, y, z);
-      o.add(m);
-      return m;
-    };
-    const kb = plane('keyboard', 0.72, 0.18, 0, 0.785, -0.82);
-    kb.rotation.x = -Math.PI / 2 + 0.25;
-    plane('mug', 0.24, 0.24, 0.72, 0.9, -0.85);
-    plane('lamp', 0.62, 0.62, -0.82, 1.08, -1.15);
-    plane('plant', 1.1, 1.1, 1.85, 0.55, -1.2);
-    plane('poster', 0.85, 0.85, 1.35, 1.95, back + 0.01);
-    plane('window', 1.1, 1.1, -1.4, 1.9, back + 0.01);
-    // pencil lines along the room's corners
-    const pts: number[] = [];
-    for (const x of [-RW / 2, RW / 2]) pts.push(x, 0, back, x, RH, back, x, 0, back, x, 0, back + RD, x, RH, back, x, RH, back + RD);
-    pts.push(-RW / 2, 0, back, RW / 2, 0, back, -RW / 2, RH, back, RW / 2, RH, back);
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    o.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x2a2826, transparent: true, opacity: 0.6 })));
-    this.compileQueue.push({ scene: o, target: null });
-  }
-
-  /** Walk to the end of the corridor, open its door and sit down at the computer. */
+  /** Walk to the end of the corridor, open its door and float in to the desk in the void. */
   private async goOffice(): Promise<void> {
     if (this.disposed || this.mode !== 'idle' || !this.interior) return;
-    this.buildOffice();
+    const room = this.roomOf('office');
+    this.wanted = room;
+    void this.warm(room);
     const token = ++this.seq;
     this.mode = 'walking';
     this.setHovered(null);
@@ -1534,26 +1526,38 @@ export class Corridor {
       this.reportProgress(z);
     });
     if (token !== this.seq || this.disposed) return;
+    await this.beforeOpening(room);
+    if (token !== this.seq || this.disposed) return;
     this.mode = 'opening';
     await this.tween(0.75, (k) => (this.endOpen = k), easeOut);
     if (token !== this.seq || this.disposed) return;
-    await this.tween(0.55, (k) => {
-      this.camera.position.set(0, EYE, lerp(stopZ, this.endZ + 0.3, k));
-      this.setFlash(k);
-    });
+    await this.tween(2.9, (k) => this.throughEndDoor(k));
     if (token !== this.seq || this.disposed) return;
-    this.officeIn = true;
-    this.show(this.office);
-    this.yaw = 0;
-    this.pitch = 0;
-    await this.tween(0.6, (k) => {
-      this.camera.position.set(0, EYE - 0.25 * k, lerp(2.4, 1.5, k));
-      this.setFlash(1 - k);
-    });
-    if (token !== this.seq || this.disposed) return;
-    this.setFlash(0);
+    this.throughEndDoor(1);
     this.mode = 'inside';
     this.cb.onOffice?.(true);
+  }
+
+  /** The camera at `k` (0 to 1) of the way from in front of the end door to the desk in the void. */
+  private throughEndDoor(k: number): void {
+    const leg1 = 1.7 - END_GAP - CROSS;
+    const from = BAL_DOOR_Z + CROSS;
+    const leg2 = from - VOID_STOP.z;
+    const dist = k * (leg1 + leg2);
+    const inVoid = dist >= leg1;
+    if (inVoid !== this.officeIn) {
+      this.officeIn = inVoid;
+      this.show(inVoid ? this.office : this.scene);
+    }
+    this.yaw = 0;
+    if (!inVoid) {
+      this.pitch = 0;
+      this.camera.position.set(0, EYE, this.endZ + 1.7 - dist);
+      return;
+    }
+    const t = (dist - leg1) / leg2;
+    this.pitch = VOID_STOP.pitch * easeInOut(t);
+    this.camera.position.set(VOID_STOP.x * t, lerp(EYE, VOID_STOP.y, t), lerp(from, VOID_STOP.z, t));
   }
 
   /** Back in the corridor in front of the end door; the screen is white (flash = 1). */
@@ -1570,90 +1574,233 @@ export class Corridor {
   private async leaveOffice(): Promise<void> {
     const token = ++this.seq;
     this.mode = 'exiting';
-    const from = this.flashMat.opacity;
-    await this.tween(0.35, (k) => this.setFlash(lerp(from, 1, k)));
-    if (token !== this.seq || this.disposed) return;
-    this.outOfOffice();
-    this.endOpen = 1;
-    await this.tween(0.7, (k) => {
-      this.setFlash(1 - k);
-      this.endOpen = 1 - k;
+    this.cb.onOffice?.(false);
+    // let the look around settle into the way out, then backwards through the door
+    const [yaw, pitch] = [this.yaw, this.pitch - VOID_STOP.pitch];
+    await this.tween(2.2, (k) => {
+      this.throughEndDoor(1 - k);
+      const rest = Math.max(0, 1 - k * 4);
+      if (this.officeIn) {
+        this.yaw = yaw * rest;
+        this.pitch += pitch * rest;
+      }
     });
     if (token !== this.seq || this.disposed) return;
-    this.setFlash(0);
+    this.throughEndDoor(0);
+    await this.tween(0.7, (k) => (this.endOpen = 1 - k));
+    if (token !== this.seq || this.disposed) return;
     this.endOpen = 0;
     this.z = this.camera.position.z;
     this.targetZ = this.zMin;
     this.mode = 'idle';
   }
 
-  /** Build the corridor, its doors and the balcony, once. */
-  /** Resolves once every texture used in `scenes` is on the GPU. */
-  private drawnIn(scenes: THREE.Scene[]): Promise<unknown> {
+  /** Resolves once every texture used in `scene` is on the GPU. */
+  private drawnIn(scene: THREE.Scene): Promise<unknown> {
     const maps = new Set<THREE.Texture>();
-    for (const sc of scenes) {
-      sc.traverse((o) => {
-        const mat = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
-        for (const m of mat ? [mat].flat() : []) {
-          const map = (m as THREE.MeshBasicMaterial).map;
-          if (map) maps.add(map);
-        }
-      });
-    }
+    scene.traverse((o) => {
+      const mat = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      for (const m of mat ? [mat].flat() : []) {
+        const map = (m as THREE.MeshBasicMaterial).map;
+        if (map) maps.add(map);
+      }
+    });
     return Promise.all([...maps].map((t) => this.whenUploaded(t)));
   }
 
-  /** Build the inside and draw all of it once out of sight, so the first walk through a door has nothing left to load. */
+  /** Build the corridor and put it on the GPU with the street; then the rooms, one after another, in the background. */
   private async prepareInterior(): Promise<void> {
+    const steps = this.interiorSteps ?? (this.interiorSteps = this.buildInterior());
+    while (!this.disposed && !steps.next().done) await this.nextTurn();
     if (this.disposed) return;
-    this.ensureInterior();
-    await Promise.all([this.drawnIn([this.scene, this.balcony, this.meeting, this.terrace]), ...[...this.balconySigns.values()].map((t) => this.whenUploaded(t))]);
+    await Promise.all([this.drawnIn(this.scene), this.compile(this.scene, null)]);
     if (this.disposed) return;
-    const r = this.renderer;
-    const culled: THREE.Object3D[] = [];
-    for (const sc of [this.scene, this.balcony, this.meeting, this.terrace]) {
-      sc.traverse((o) => {
-        if (!o.frustumCulled) return;
-        o.frustumCulled = false;
-        culled.push(o);
-      });
-    }
-    r.clippingPlanes = this.portalClip;
-    for (const target of [this.portalRT, null]) {
-      r.setRenderTarget(target);
-      for (const sc of [this.balcony, this.meeting, this.terrace]) r.render(sc, this.camera);
-    }
-    // the street goes last: it is what stays on the canvas
-    r.clippingPlanes = this.noClip;
-    r.render(this.active, this.camera);
-    culled.forEach((o) => (o.frustumCulled = true));
+    await this.drawUnseen(this.scene, null);
+    if (this.disposed) return;
+    this.renderer.clippingPlanes = this.noClip;
+    this.renderer.render(this.active, this.camera);
+    this.loaded = true;
+    this.invalidate();
+    void this.warmAll();
+  }
+
+  /** Build whatever is left of the corridor right now. */
+  private ensureInterior(): void {
+    if (this.interior || this.disposed) return;
+    const steps = this.interiorSteps ?? (this.interiorSteps = this.buildInterior());
+    while (!steps.next().done);
+  }
+
+  private *buildInterior(): Generator<void> {
+    yield;
+    this.buildShell(this.endZ);
+    yield;
+    for (const [i, d] of this.doorDefs.entries()) this.buildDoor(d, i);
+    yield;
+    this.buildDecor();
+    yield;
+    const moving = new Set<THREE.Object3D>(this.pickables);
+    for (const d of this.doors) moving.add(d.pivot).add(d.signPivot);
+    for (const p of [...this.pots, ...this.entranceLeaves, this.camera, this.inside, this.endGlow, this.endPivot]) if (p) moving.add(p);
+    const moves = (o: THREE.Object3D) => moving.has(o);
+    const plain = (m: THREE.MeshBasicMaterial) => this.basic(this.textures.copy(m.map!), { color: m.color, fog: m.fog });
+    mergeStill(this.scene, moves, plain);
+    mergeStill(this.inside, moves, plain);
+    this.freeze(this.scene, moves);
+    this.freeze(this.inside, moves);
+    this.interior = true;
     this.invalidate();
   }
 
-  private ensureInterior(): void {
-    if (this.interior || this.disposed) return;
-    this.interior = true;
-    this.buildShell(this.endZ);
-    this.doorDefs.forEach((d, i) => this.buildDoor(d, i));
-    this.buildDecor();
-    this.buildBalcony();
-    this.buildRooms();
-    this.doorDefs.forEach((d) => this.balconySign(d.label));
-    this.compileQueue.push(
-      { scene: this.scene, target: null },
-      { scene: this.balcony, target: null },
-      { scene: this.balcony, target: this.portalRT },
-      { scene: this.meeting, target: null },
-      { scene: this.meeting, target: this.portalRT },
-      { scene: this.terrace, target: null },
-      { scene: this.terrace, target: this.portalRT },
-    );
+  /** Stop working out the place of things that never move, every frame. */
+  private freeze(root: THREE.Object3D, moves: (o: THREE.Object3D) => boolean = () => false): void {
+    root.traverse((o) => {
+      if (o === this.camera || moves(o)) return;
+      o.updateMatrix();
+      o.matrixAutoUpdate = false;
+    });
+  }
+
+  /* ------------------------------------------------------------ getting rooms ready */
+
+  private roomOf(id: Room['id']): Room {
+    let r = this.rooms.find((x) => x.id === id);
+    if (!r) {
+      const d = this.doors.find((x) => x.def.id === id);
+      r = { id, scene: d ? this.roomBehind(d) : this.office, z: d ? d.z : this.endZ, warm: false, warming: null };
+      this.rooms.push(r);
+    }
+    return r;
+  }
+
+  /** Every room in turn: the one behind the door under the pointer first, then the nearest. */
+  private async warmAll(): Promise<void> {
+    const left = new Set<Room['id']>([...this.doorDefs.map((d) => d.id), 'office']);
+    while (left.size && !this.disposed) {
+      let next: Room | null = null;
+      let best = Infinity;
+      for (const id of left) {
+        const r = this.roomOf(id);
+        // the office is the last thing down the corridor
+        const far = id === this.hovered?.def.id ? -1 : Math.abs(this.camera.position.z - r.z);
+        if (far < best) {
+          best = far;
+          next = r;
+        }
+      }
+      if (!next) return;
+      left.delete(next.id);
+      await this.warm(next);
+    }
+  }
+
+  /** Build a room, have it drawn, and put its drawings, shaders and geometry on the GPU, a little at a time. */
+  private warm(r: Room): Promise<void> {
+    return (r.warming ??= this.warmUp(r).catch((e: unknown) => console.warn('room', r.id, e)));
+  }
+
+  private async warmUp(r: Room): Promise<void> {
+    const steps = this.buildRoom(r.id);
+    do await this.roomTurn(r);
+    while (!this.disposed && !steps.next().done);
+    if (this.disposed) return;
+    // fog far beyond the walls changes nothing to see, and lets the room share the corridor's shaders
+    r.scene.fog ??= new THREE.Fog(PAPER, 500, 1000);
+    // the void's desk and papers keep moving
+    if (r.id !== 'office') this.freeze(r.scene);
+    // the drawings go first: reading back from the driver later waits for them
+    // through the doorway it is drawn into the portal's texture, afterwards on the page
+    await this.drawnIn(r.scene);
+    await this.compile(r.scene, this.warmRT, r);
+    await this.compile(r.scene, null, r);
+    if (this.disposed) return;
+    await this.drawUnseen(r.scene, this.warmRT, r);
+    if (this.disposed) return;
+    r.warm = true;
     this.invalidate();
+  }
+
+  /** Resolves when `r` can be shown, or after a while anyway. */
+  private async beforeOpening(r: Room): Promise<void> {
+    if (r.warm) return;
+    let timer = 0;
+    await Promise.race([this.warm(r), new Promise<void>((resolve) => (timer = window.setTimeout(resolve, DOOR_WAIT * 1000)))]);
+    clearTimeout(timer);
+  }
+
+  /** Compile the shaders `scene` needs when drawn to `target`, a few milliseconds at a time, and wait for them. */
+  private async compile(scene: THREE.Scene, target: THREE.WebGLRenderTarget | null, room: Room | null = null): Promise<void> {
+    const seen = new Set<THREE.Material | THREE.Material[]>();
+    const objects: THREE.Object3D[] = [];
+    scene.traverse((o) => {
+      const mat = (o as THREE.Mesh).material;
+      if (!mat || seen.has(mat)) return;
+      seen.add(mat);
+      objects.push(o);
+    });
+    const r = this.renderer;
+    const linking: Promise<unknown>[] = [];
+    for (let i = 0; i < objects.length; ) {
+      await this.roomTurn(room);
+      if (this.disposed) return;
+      const until = performance.now() + 5;
+      r.setRenderTarget(target);
+      while (i < objects.length && performance.now() < until) linking.push(r.compileAsync(objects[i++], this.camera, scene));
+      r.setRenderTarget(null);
+    }
+    await Promise.all(linking);
+    // reading a program's inputs makes the driver answer, so that is done here rather than at its first use
+    for (const p of (r.info.programs ?? []) as unknown as { getUniforms(): unknown; getAttributes(): unknown; isReady(): boolean; read?: boolean }[]) {
+      // one that is still being linked belongs to another room, which reads it itself
+      if (p.read || !p.isReady()) continue;
+      p.read = true;
+      await this.roomTurn(room);
+      if (this.disposed) return;
+      p.getUniforms();
+      p.getAttributes();
+    }
+  }
+
+  /** Draw all of `scene` once where nobody sees it, a few objects at a time, so its geometry is on the GPU. */
+  private async drawUnseen(scene: THREE.Scene, target: THREE.WebGLRenderTarget | null, room: Room | null = null): Promise<void> {
+    const objects: THREE.Object3D[] = [];
+    scene.traverse((o) => {
+      if ((o as THREE.Mesh).geometry) objects.push(o);
+    });
+    const r = this.renderer;
+    for (let i = 0; i < objects.length; ) {
+      await this.roomTurn(room);
+      if (this.disposed) return;
+      const until = performance.now() + 5;
+      while (i < objects.length && performance.now() < until) {
+        const some = objects.slice(i, (i += 12));
+        const hidden: THREE.Object3D[] = [];
+        const culled: THREE.Object3D[] = [];
+        for (const o of some) {
+          o.layers.enable(1);
+          if (o.frustumCulled) culled.push(o);
+          o.frustumCulled = false;
+          for (let p: THREE.Object3D | null = o; p; p = p.parent) {
+            if (p.visible) continue;
+            p.visible = true;
+            hidden.push(p);
+          }
+        }
+        r.clippingPlanes = this.noClip;
+        r.setRenderTarget(target);
+        r.render(scene, this.warmCam);
+        r.setRenderTarget(null);
+        for (const o of some) o.layers.disable(1);
+        for (const o of culled) o.frustumCulled = true;
+        for (const o of hidden) o.visible = false;
+      }
+    }
   }
 
   /** Drawings arrive in bursts: draw one frame for the burst, not one per texture. */
   private texArrived(): void {
-    if (this.texTimer || this.disposed) return;
+    // a room getting ready out of sight changes nothing on screen
+    if (this.texTimer || this.disposed || (this.loaded && !this.rooms.some((r) => !r.warm && this.showing(r)))) return;
     this.texTimer = window.setTimeout(() => {
       this.texTimer = 0;
       this.invalidate();
@@ -1665,6 +1812,11 @@ export class Corridor {
     if (this.mode === 'idle') this.targetZ = Math.min(this.targetZ, START_Z);
   }
 
+  /** Another frame is needed while a value is still on its way. */
+  private settle(a: number, b: number): void {
+    if (Math.abs(a - b) > 1e-4) this.busy = true;
+  }
+
   private frame = (now: number): void => {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.frame);
@@ -1673,17 +1825,14 @@ export class Corridor {
     // after a slow frame the movement carries on from where it was instead of jumping ahead
     if (gap > 50) for (const t of this.tweens) t.start += Math.min(gap - 50, Math.max(0, now - t.start));
     this.last = now;
-    let busy = this.needsRender || this.tweens.length > 0;
+    this.busy = this.needsRender || this.tweens.length > 0;
     this.needsRender = false;
     this.updateTweens(now);
-    const settle = (a: number, b: number) => {
-      if (Math.abs(a - b) > 1e-4) busy = true;
-    };
 
     if (this.mode === 'idle' && this.nextDoor) void this.walkTo(this.nextDoor);
     if (this.mode === 'idle') {
       const prev = this.z;
-      settle(this.targetZ, this.z);
+      this.settle(this.targetZ, this.z);
       this.z += (this.targetZ - this.z) * (1 - Math.exp(-dt * 6));
       this.walked += Math.abs(this.z - prev);
       this.camera.position.set(0, EYE + this.bob(), this.z);
@@ -1691,20 +1840,20 @@ export class Corridor {
       const yawT = this.pointerInside ? -this.ndc.x * 0.18 * look : 0;
       const pitchT = this.pointerInside ? this.ndc.y * 0.08 * look : 0;
       const k = 1 - Math.exp(-dt * 4);
-      settle(yawT, this.yaw);
-      settle(pitchT, this.pitch);
+      this.settle(yawT, this.yaw);
+      this.settle(pitchT, this.pitch);
       this.yaw += (yawT - this.yaw) * k;
       this.pitch += (pitchT - this.pitch) * k;
       this.reportProgress(this.z);
       // raycast only when the pointer or the camera moved
-      if (this.pointerMoved || busy) this.setHovered(this.pointerInside && !this.dragging ? this.pick() : null);
+      if (this.pointerMoved || this.busy) this.setHovered(this.pointerInside && !this.dragging ? this.pick() : null);
       this.pointerMoved = false;
     }
 
     // the front doors swing open as the camera walks up to them
     const ent = clamp((ENT_FAR - this.camera.position.z) / (ENT_FAR - ENT_NEAR), 0, 1);
     const entTarget = this.active === this.scene ? easeInOut(ent) : this.entranceOpen;
-    settle(entTarget, this.entranceOpen);
+    this.settle(entTarget, this.entranceOpen);
     this.entranceOpen += (entTarget - this.entranceOpen) * (1 - Math.exp(-dt * 8));
     const entHover = this.hoverEntrance ? 0.08 : 0;
     for (const p of this.entranceLeaves) {
@@ -1713,34 +1862,26 @@ export class Corridor {
     }
 
     if (this.mode === 'inside') {
-      // on the balcony: look around a little with the pointer
+      if (this.pointerMoved && this.active === this.trophyRoom) {
+        this.canvas.style.cursor = this.pickTrophy() === null ? '' : 'pointer';
+        this.pointerMoved = false;
+      }
+      // in a room: look around a little with the pointer
       const sway = this.pointerInside && !this.closeTo;
       const yawT = sway ? -this.ndc.x * 0.12 : 0;
-      const pitchT = sway ? this.ndc.y * 0.05 : 0;
+      const pitchT = this.officeIn ? VOID_STOP.pitch + (sway ? this.ndc.y * 0.05 : 0) : this.closeTo === 'book' ? BOOK_PITCH : sway ? this.ndc.y * 0.05 : 0;
       const k = 1 - Math.exp(-dt * 3);
-      settle(yawT, this.yaw);
-      settle(pitchT, this.pitch);
+      this.settle(yawT, this.yaw);
+      this.settle(pitchT, this.pitch);
       this.yaw += (yawT - this.yaw) * k;
       this.pitch += (pitchT - this.pitch) * k;
-    }
-    if (this.active === this.balcony && !this.reduced) {
-      // the clouds drift, slowly enough for 30 frames a second
-      this.cloudWait += gap;
-      if (this.cloudWait > 30) {
-        busy = true;
-        this.cloudWait = 0;
-      }
-      for (const c of this.clouds) {
-        c.mesh.position.x += c.speed * dt;
-        if (c.mesh.position.x > c.span / 2) c.mesh.position.x -= c.span;
-      }
     }
 
     const hk = 1 - Math.exp(-dt * 10);
     const t = now / 1000;
     if (this.endPivot && this.endMat) {
       const target = this.hoverOffice ? 1 : 0;
-      if (Math.abs(target - this.endHover) > 1e-3) busy = true;
+      if (Math.abs(target - this.endHover) > 1e-3) this.busy = true;
       this.endHover += (target - this.endHover) * hk;
       // the leaf swings towards the corridor, so it never sinks into the end wall
       this.endPivot.rotation.y = -(this.endHover * 0.12 + this.endOpen * OPEN_ANGLE);
@@ -1749,7 +1890,7 @@ export class Corridor {
     }
     for (const d of this.doors) {
       const target = d === this.hovered ? 1 : 0;
-      if (Math.abs(target - d.hover) > 1e-3 || d.hover > 1e-3) busy = true;
+      if (Math.abs(target - d.hover) > 1e-3 || d.hover > 1e-3) this.busy = true;
       d.hover += (target - d.hover) * hk;
       // like the end door, the leaf swings into the corridor, towards whoever opens it
       d.pivot.rotation.y = d.baseRot - (d.hover * 0.12 + d.open * OPEN_ANGLE);
@@ -1757,22 +1898,36 @@ export class Corridor {
       d.signPivot.rotation.z = this.reduced ? 0 : Math.sin(t * 3 + d.index) * 0.05 * d.hover;
     }
 
-    if (!busy) return;
+    this.frameNo++;
+    // a little background work per frame, less while the visitor strolls, none while a door moves
+    if (this.slices.length && !this.working && !(this.busy && this.mode === 'idle' && this.frameNo % 3)) {
+      this.working = true;
+      this.workUntil = performance.now() + SLICE_MS;
+      this.nextTask(this.work);
+    }
+    // the pieces of the void drift for as long as they can be seen
+    if (this.voidParts && !this.reduced && (this.active === this.office || this.endOpen > 0)) {
+      this.busy = true;
+      this.voidParts.update(t);
+    }
+    if (!this.busy) return;
+    // behind the loader there is nothing to see yet, and drawing would wait for every shader
+    if (!this.loaded && !this.streetOnly && now - this.born < LOADER_WAIT) {
+      this.invalidate();
+      return;
+    }
+    // the front doors hide the corridor until they move
+    this.inside.visible = this.entranceOpen > 1e-3 || this.hoverEntrance || this.camera.position.z < BACK_Z;
     this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
     if (this.active === this.scene) {
       for (const p of this.pots) p.rotation.y = this.yaw;
       this.renderPortal();
     }
-    this.renderer.clippingPlanes = this.active === this.balcony || this.active === this.meeting || this.active === this.terrace ? this.portalClip : this.noClip;
+    this.renderer.clippingPlanes = this.active !== this.scene ? this.portalClip : this.noClip;
     this.renderer.render(this.active, this.camera);
-    // shaders compile after a render, once the clipping state they depend on is set
-    if (this.compileQueue.length && !this.compiling) {
-      this.compiling = true;
-      this.nextTask(this.compileStep);
-    }
   };
 
-  /** The door whose doorway shows the balcony this frame, if any. */
+  /** The door whose doorway shows its room this frame, if any. */
   private portalDoor(): Door | null {
     if (this.current) return this.current;
     let best: Door | null = null;
@@ -1787,18 +1942,23 @@ export class Corridor {
     return best;
   }
 
-  /** Limit the portal's drawing to the doorway's rectangle on screen; nothing outside it is ever shown. */
-  private scissorToDoor(d: Door): void {
+  /** Limit the portal's drawing to the doorway's rectangle on screen (null: the end door's); nothing outside it is ever shown. False when it is out of view. */
+  private scissorToDoor(d: Door | null): boolean {
     const rt = this.portalRT;
-    let [x0, y0, x1, y1] = [1, 1, -1, -1];
-    const p = new THREE.Vector4();
-    for (const dz of [-DOOR_W / 2, DOOR_W / 2]) {
-      for (const y of [0, DOOR_H]) {
-        p.set(d.doorX, y, d.z + dz, 1).applyMatrix4(this.camera.matrixWorldInverse).applyMatrix4(this.camera.projectionMatrix);
+    let x0 = 1;
+    let y0 = 1;
+    let x1 = -1;
+    let y1 = -1;
+    const p = this.corner;
+    for (let sgn = -1; sgn <= 1; sgn += 2) {
+      for (let y = 0; y <= DOOR_H; y += DOOR_H) {
+        if (d) p.set(d.doorX, y, d.z + (sgn * DOOR_W) / 2, 1);
+        else p.set((sgn * DOOR_W * 1.1) / 2, y, this.endZ + END_GAP, 1);
+        p.applyMatrix4(this.camera.matrixWorldInverse).applyMatrix4(this.camera.projectionMatrix);
         if (p.w < 0.05) {
           // a corner is behind the camera: the doorway may fill the screen
           rt.scissor.set(0, 0, rt.width, rt.height);
-          return;
+          return true;
         }
         x0 = Math.min(x0, p.x / p.w);
         x1 = Math.max(x1, p.x / p.w);
@@ -1806,28 +1966,35 @@ export class Corridor {
         y1 = Math.max(y1, p.y / p.w);
       }
     }
-    const px = (v: number, size: number) => clamp((v * 0.5 + 0.5) * size, 0, size);
-    const left = Math.max(0, Math.floor(px(x0, rt.width)) - 2);
-    const bottom = Math.max(0, Math.floor(px(y0, rt.height)) - 2);
-    rt.scissor.set(left, bottom, Math.max(1, Math.ceil(px(x1, rt.width)) + 2 - left), Math.max(1, Math.ceil(px(y1, rt.height)) + 2 - bottom));
+    if (x0 >= 1 || x1 <= -1 || y0 >= 1 || y1 <= -1) return false;
+    const left = Math.max(0, Math.floor(onScreen(x0, rt.width)) - 2);
+    const bottom = Math.max(0, Math.floor(onScreen(y0, rt.height)) - 2);
+    rt.scissor.set(left, bottom, Math.max(1, Math.ceil(onScreen(x1, rt.width)) + 2 - left), Math.max(1, Math.ceil(onScreen(y1, rt.height)) + 2 - bottom));
+    return true;
   }
 
-  /** Render the balcony as seen through the open doorway into the portal texture. */
+  /** Render the room as seen through the open doorway into the portal texture. */
   private renderPortal(): void {
-    const d = this.portalDoor();
-    if (!d) return;
+    const atEnd = this.endOpen > 0;
+    const d = atEnd ? null : this.portalDoor();
+    if (!d && !atEnd) return;
+    // a door ajar under the pointer shows plain light until its room is ready
+    if (d && d.open === 0 && !this.roomOf(d.def.id).warm) {
+      this.portalMat.uniforms.uReady.value = 0;
+      return;
+    }
     const cam = this.camera;
-    cam.updateMatrixWorld(true);
+    cam.updateMatrixWorld();
     const pc = this.portalCam;
     pc.projectionMatrix.copy(cam.projectionMatrix);
     pc.projectionMatrixInverse.copy(cam.projectionMatrixInverse);
-    pc.matrixWorld.multiplyMatrices(d.toBalcony, cam.matrixWorld);
+    pc.matrixWorld.multiplyMatrices(d ? d.toRoom : this.toVoid, cam.matrixWorld);
     pc.matrixWorldInverse.copy(pc.matrixWorld).invert();
     const r = this.renderer;
-    this.scissorToDoor(d);
+    if (!this.scissorToDoor(d)) return;
     r.clippingPlanes = this.portalClip;
     r.setRenderTarget(this.portalRT);
-    r.render(this.roomBehind(d), pc);
+    r.render(d ? this.roomBehind(d) : this.office, pc);
     r.setRenderTarget(null);
     r.clippingPlanes = this.noClip;
     this.portalMat.uniforms.uReady.value = 1;
@@ -1837,15 +2004,19 @@ export class Corridor {
     if (this.closeTo && !matchMedia(this.closeTo === 'board' ? BOARD_VIEW : LAPTOP_VIEW).matches) {
       // no longer room for the page there: step back, as the page moves aside
       this.closeTo = null;
+      this.trophyMove++;
       this.yaw = 0;
       this.camera.position.set(0, EYE, BAL_CAM_Z);
     }
     const w = Math.max(1, this.host.clientWidth);
     const h = Math.max(1, this.host.clientHeight);
+    // a very large window is drawn a little coarser: past this many pixels a modest GPU cannot keep up
+    this.renderer.setPixelRatio(Math.min(this.maxRatio, Math.sqrt(MAX_PIXELS / (w * h))));
     this.renderer.setSize(w, h, false);
     this.invalidate();
     this.renderer.getDrawingBufferSize(this.bufSize);
     this.portalRT.setSize(this.bufSize.x, this.bufSize.y);
+    this.renderer.initRenderTarget(this.portalRT);
     this.camera.aspect = w / h;
     // keep the doors in view on tall, narrow screens
     this.camera.fov = w / h < 0.8 ? 74 : 62;
@@ -1909,6 +2080,12 @@ export class Corridor {
     if (e.pointerType !== 'mouse') this.pointerInside = false;
     // in the office a click stands up and walks back out
     if (wasClick && this.mode === 'inside' && this.officeIn) return void this.leave();
+    if (wasClick && this.mode === 'inside') {
+      this.setNdc(e);
+      const i = this.pickTrophy();
+      if (i !== null) this.cb.onTrophy?.(i);
+      return;
+    }
     if (!wasClick || this.mode !== 'idle') return;
     this.setNdc(e);
     const d = this.pick();

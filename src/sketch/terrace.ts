@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { hardEdges } from './merge';
 import type { MeetingKit } from './meeting';
 import { PAL, PAPER, colourPencil, granulate, hatch, makeCanvas, paper, pencilLine, rgbStr, seeded, sketchEllipse, sketchRect, toTexture, tone, washPath, type Ctx } from './textures';
 
@@ -231,9 +232,7 @@ class Batch {
     }
     g.dispose();
     if (edges !== null) {
-      const e = new THREE.EdgesGeometry(geo, 40);
-      this.line(m, edges, ...(e.getAttribute('position').array as Float32Array));
-      e.dispose();
+      this.line(m, edges, ...hardEdges(geo));
     }
     geo.dispose();
   }
@@ -288,8 +287,8 @@ function wovenChair(s: Batch, x: number, z: number, turn: number): void {
   weave(m.clone().multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(0, 0.4615, 0.23)), 0.5, 0.46);
 }
 
-/** The glass balcony behind the "about" door. `screen` can be given a new map on a language change. */
-export function buildTerrace(scene: THREE.Scene, kit: MeetingKit, info: AboutScreen): { screen: THREE.MeshBasicMaterial } {
+/** The glass balcony behind the "about" door, built in steps so no single task runs long. `screen` can be given a new map on a language change. */
+export function* buildTerrace(scene: THREE.Scene, kit: MeetingKit, info: AboutScreen): Generator<void, { screen: THREE.MeshBasicMaterial }> {
   const SKY = 0xe8eff0;
   scene.background = new THREE.Color(SKY);
   scene.fog = new THREE.Fog(PAPER, 22, 90);
@@ -321,6 +320,7 @@ export function buildTerrace(scene: THREE.Scene, kit: MeetingKit, info: AboutScr
   wall.geometry = new THREE.ShapeGeometry(shape);
   add(wall, 0, 0, DOOR_Z);
 
+  yield;
   // beam overhead, kerb below the glass
   s.box(HALF * 2, 0.24, 0.3, 0, 3.28, RAIL_Z + 0.15, 0xf6f2e8);
   s.box(HALF * 2, 0.08, 0.16, 0, 0.04, RAIL_Z, 0xd8d4ca);
@@ -364,6 +364,7 @@ export function buildTerrace(scene: THREE.Scene, kit: MeetingKit, info: AboutScr
   glass.renderOrder = 1;
   scene.add(glass);
 
+  yield;
   // the city, its trees and the sky
   const cut = { transparent: true, alphaTest: 0.02 };
   const near = kit.tiled(kit.tex('skyline', 89, 1), 90, 11.25, 45, 11.25, cut);
@@ -391,6 +392,7 @@ export function buildTerrace(scene: THREE.Scene, kit: MeetingKit, info: AboutScr
     add(new THREE.Mesh(new THREE.PlaneGeometry(w, w / 2), kit.basic(kit.tex('cloud', 600 + (i % 3)), { ...cut, fog: false })), x, y, -40 - i * 0.3);
   });
 
+  yield;
   // the table: dark slats on a metal frame
   const T = { w: 1.5, d: 0.8, z: 0.65 };
   const dark = 0x4a4441;
@@ -403,6 +405,7 @@ export function buildTerrace(scene: THREE.Scene, kit: MeetingKit, info: AboutScr
     for (const sz of [-1, 1]) s.box(0.045, TOP - 0.05, 0.045, sx * (T.w / 2 - 0.025), (TOP - 0.05) / 2, T.z + sz * (T.d / 2 - 0.025), dark);
   }
 
+  yield;
   // the laptop: silver, its display upright and facing the camera
   const D = SCREEN;
   const silver = 0xc9cdd1;
@@ -422,6 +425,7 @@ export function buildTerrace(scene: THREE.Scene, kit: MeetingKit, info: AboutScr
   const screen = kit.basic(kit.tex('aboutScreen', info), { fog: false });
   add(new THREE.Mesh(new THREE.PlaneGeometry(D.w, D.h), screen), 0, D.y, D.z);
 
+  yield;
   // mouse and mug, beside it
   s.add(new THREE.SphereGeometry(0.05, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.Matrix4().makeScale(0.65, 0.6, 1.1).setPosition(0.4, TOP, 0.8), 0x3a3c41, null);
   s.line(null, 0x9aa1a8, 0.4, TOP + 0.031, 0.79, 0.4, TOP + 0.022, 0.758);
@@ -430,9 +434,12 @@ export function buildTerrace(scene: THREE.Scene, kit: MeetingKit, info: AboutScr
   s.add(new THREE.CylinderGeometry(0.034, 0.034, 0.002, 14), new THREE.Matrix4().makeTranslation(mug.x, TOP + 0.096, mug.z), 0x6b4630);
   s.add(new THREE.TorusGeometry(0.026, 0.006, 5, 10), new THREE.Matrix4().makeTranslation(mug.x + 0.046, TOP + 0.05, mug.z), 0xf4f1ea, null);
 
+  yield;
   wovenChair(s, -1.12, 0.55, -Math.PI / 2 - 0.3);
+  yield;
   wovenChair(s, 1.12, 0.5, Math.PI / 2 + 0.3);
 
+  yield;
   // a low planter in the left corner
   s.box(1.5, 0.36, 0.42, -2.65, 0.18, RAIL_Z + 0.36, 0xcfcac0);
   s.box(1.42, 0.01, 0.34, -2.65, 0.362, RAIL_Z + 0.36, 0x7a5a40, undefined, null);

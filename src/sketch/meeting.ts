@@ -273,8 +273,8 @@ function chair(s: Solids, x: number, z: number, turn: number): void {
   }
 }
 
-/** The enclosed meeting room behind the "projects" door. `board` can be given a new map on a language change. */
-export function buildMeetingRoom(scene: THREE.Scene, kit: MeetingKit, projects: string[], title: string): { board: THREE.MeshBasicMaterial } {
+/** The enclosed meeting room behind the "projects" door, built in steps so no single task runs long. `board` can be given a new map on a language change. */
+export function* buildMeetingRoom(scene: THREE.Scene, kit: MeetingKit, projects: string[], title: string): Generator<void, { board: THREE.MeshBasicMaterial }> {
   scene.background = new THREE.Color(PAPER);
   const w = X1 - X0;
   const d = Z1 - Z0;
@@ -326,6 +326,7 @@ export function buildMeetingRoom(scene: THREE.Scene, kit: MeetingKit, projects: 
   s.box(w, 0.05, 0.03, cx, WAIN + 0.025, Z0 + 0.015, rail);
   for (const x of [X0 + 0.015, X1 - 0.015]) s.box(0.03, 0.05, d, x, WAIN + 0.025, cz, rail);
 
+  yield;
   // the window and the city behind it
   const ww = WIN.x1 - WIN.x0;
   const wx = (WIN.x0 + WIN.x1) / 2;
@@ -347,6 +348,7 @@ export function buildMeetingRoom(scene: THREE.Scene, kit: MeetingKit, projects: 
   s.box(3.56, 1.78, 0.04, -2.8, 1.94, Z0 + 0.035, 0xb4babd);
   s.box(3.2, 0.03, 0.1, -2.8, 1.05, Z0 + 0.1, 0xb4babd);
 
+  yield;
   // the table: a wooden top on two slate legs
   const T = TABLE;
   const topAt = new THREE.Matrix4().makeTranslation(T.x, T.y - 0.05, T.z);
@@ -364,6 +366,7 @@ export function buildMeetingRoom(scene: THREE.Scene, kit: MeetingKit, projects: 
     s.line(x - l, T.y + 0.001, z, x + l, T.y + 0.001, z + (rng() - 0.5) * 0.02);
   }
 
+  yield;
   // on the table: a laptop, papers, mugs
   const lap = new THREE.Matrix4().makeRotationY(0.25).setPosition(T.x - 0.75, T.y, T.z + 0.1);
   s.box(0.36, 0.02, 0.25, 0, 0.012, 0, 0xb4babd, lap);
@@ -384,6 +387,7 @@ export function buildMeetingRoom(scene: THREE.Scene, kit: MeetingKit, projects: 
     s.box(0.03, 0.05, 0.012, T.x + x + 0.052, T.y + 0.05, T.z + z, col);
   }
 
+  yield;
   // eight chairs, not quite straight, with soft shadows below
   const shade = new Solids();
   const flat = (o: P2[], x: number, z: number) => shade.prism(o, 0, new THREE.Matrix4().makeTranslation(x, 0.006, z), 0x2a2826, false);
@@ -392,15 +396,18 @@ export function buildMeetingRoom(scene: THREE.Scene, kit: MeetingKit, projects: 
     chair(s, x, z, turn);
     flat(disc(0.32, 12), x, z);
   };
-  [-1.1, 0, 1.1].forEach((x, i) => {
+  for (const [i, x] of [-1.1, 0, 1.1].entries()) {
     seat(T.x + x, T.z + T.d / 2 + 0.3, [0.2, -0.12, 0.1][i]);
     seat(T.x + x, T.z - T.d / 2 - 0.3, Math.PI + [-0.1, 0.15, -0.2][i]);
-  });
+    yield;
+  }
+  yield;
   seat(T.x - T.w / 2 - 0.35, T.z, -Math.PI / 2 + 0.15);
   seat(T.x + T.w / 2 + 0.35, T.z, Math.PI / 2 - 0.1);
   const shadow = shade.mesh({ vertexColors: false, color: 0x2a2826, transparent: true, opacity: 0.16, depthWrite: false, polygonOffset: false });
   scene.add(shadow);
 
+  yield;
   // a long warm lamp over the table (the ceiling's own panels are in its texture); brightened to undo the shading below
   s.box(2.6, 0.05, 0.14, T.x, 2.62, T.z, 0x4a525c);
   s.box(2.5, 0.02, 0.1, T.x, 2.585, T.z, new THREE.Color(0xffefbf).multiplyScalar(1 / 0.6));

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import signFontUrl from '@fontsource/caveat/files/caveat-latin-700-normal.woff2?url';
+import { PAPER } from './textures';
 import { GENERATORS, type GenArgs, type GenName } from './texgen';
 
 type Source = ImageBitmap | HTMLCanvasElement | OffscreenCanvas;
@@ -141,14 +142,31 @@ export class TextureFactory {
   }
 
   private async drawHere(name: GenName, args: unknown[]): Promise<Done> {
-    if ((name === 'sign' || name === 'whiteboard' || name === 'aboutScreen') && typeof document !== 'undefined' && 'fonts' in document) {
+    if ((name === 'sign' || name === 'whiteboard' || name === 'contactBook' || name === 'aboutScreen' || name === 'plaque' || name === 'trophyBanner' || name === 'slide' || name === 'postit') && typeof document !== 'undefined' && 'fonts' in document) {
       await document.fonts.load('700 64px Caveat').catch(() => undefined);
     }
     return new Promise((resolve) => {
       this.queue.push(() => {
-        const gen = GENERATORS[name] as (...a: unknown[]) => THREE.CanvasTexture;
-        const t = gen(...args);
-        resolve({ source: sourceOf(t.image as Source), repeat: t.wrapS === THREE.RepeatWrapping, flipY: true });
+        let image: Source;
+        let repeat = false;
+        try {
+          const gen = GENERATORS[name] as (...a: unknown[]) => THREE.CanvasTexture;
+          const t = gen(...args);
+          image = t.image as Source;
+          repeat = t.wrapS === THREE.RepeatWrapping;
+        } catch (e) {
+          // one drawing that cannot be made must not hold up the rest: plain paper takes its place
+          console.warn('drawing', name, e);
+          const c = document.createElement('canvas');
+          c.width = c.height = 1;
+          const ctx = c.getContext('2d');
+          if (ctx) {
+            ctx.fillStyle = PAPER;
+            ctx.fillRect(0, 0, 1, 1);
+          }
+          image = c;
+        }
+        resolve({ source: sourceOf(image), repeat, flipY: true });
       });
       this.pump();
     });

@@ -23,8 +23,12 @@ import {
 import { concreteTexture, flowersTexture, paverTexture, potTexture, shrubsTexture } from './garden';
 import { ceilingTexture, doorFrameTexture, doorLeafTexture, floorTileTexture, runnerTexture } from './interior';
 import { whiteboardTexture } from './meeting';
-import { officePropTexture, terminalTexture } from './office';
+import { terminalTexture } from './office';
+import { contactBookTexture } from './reception';
+import { slideTexture } from './studio';
 import { aboutScreenTexture, slateBrickTexture } from './terrace';
+import { plaqueTexture, trophyBannerTexture } from './trophies';
+import { codeScreenTexture, postitTexture } from './void';
 
 /** Every texture the sketch world draws, by name, so the worker and the page can ask for them alike. */
 export const GENERATORS = {
@@ -43,7 +47,6 @@ export const GENERATORS = {
   cloud: cloudTexture,
   sun: sunTexture,
   terminal: terminalTexture,
-  prop: officePropTexture,
   stucco: stuccoTexture,
   cladding: claddingTexture,
   glassDoor: glassDoorTexture,
@@ -57,8 +60,14 @@ export const GENERATORS = {
   paver: paverTexture,
   concrete: concreteTexture,
   whiteboard: whiteboardTexture,
+  contactBook: contactBookTexture,
   aboutScreen: aboutScreenTexture,
   slateBrick: slateBrickTexture,
+  plaque: plaqueTexture,
+  trophyBanner: trophyBannerTexture,
+  slide: slideTexture,
+  postit: postitTexture,
+  codeScreen: codeScreenTexture,
 } as const;
 
 export type GenName = keyof typeof GENERATORS;

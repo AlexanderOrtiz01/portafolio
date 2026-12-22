@@ -28,6 +28,8 @@ const DOOR_LABELS: Record<Lang, Record<RoomId, string>> = {
 const UI_TEXT: Record<Lang, {
   hint: string;
   office: string;
+  /** On the post-it in the void behind the last door. */
+  note: string;
   doors: string;
   close: string;
   back: string;
@@ -37,9 +39,20 @@ const UI_TEXT: Record<Lang, {
   openCase: string;
   progress: string;
   menu: string;
+  deck: string;
+  prev: string;
+  next: string;
+  play: string;
+  pause: string;
+  studies: string;
+  trophyHint: string;
+  prevTrophy: string;
+  nextTrophy: string;
+  allTrophies: string;
 }> = {
   es: {
     hint: 'Desplázate para caminar por el pasillo · haz clic en una puerta',
+    note: 'Cuarto en desarrollo, en pausa hasta ser aceptado en un puesto laboral',
     office: 'Haz clic, desplázate hacia atrás o pulsa Esc para volver al pasillo',
     doors: 'Puertas',
     close: 'Salir de la sala',
@@ -50,9 +63,20 @@ const UI_TEXT: Record<Lang, {
     openCase: 'Ver detalle',
     progress: 'Recorrido del pasillo',
     menu: 'Menú de puertas',
+    deck: 'presentación',
+    prev: 'Diapositiva anterior',
+    next: 'Diapositiva siguiente',
+    play: 'Reproducir la presentación',
+    pause: 'Pausar la presentación',
+    studies: 'ESTUDIOS',
+    trophyHint: 'Haz clic en un trofeo para verlo de cerca',
+    prevTrophy: 'Trofeo anterior',
+    nextTrophy: 'Trofeo siguiente',
+    allTrophies: 'Ver todos los trofeos',
   },
   en: {
     hint: 'Scroll to walk down the hallway · click a door',
+    note: 'Room in development, on hold until I land a job',
     office: 'Click, scroll back or press Esc to return to the hallway',
     doors: 'Doors',
     close: 'Leave the room',
@@ -63,6 +87,16 @@ const UI_TEXT: Record<Lang, {
     openCase: 'See details',
     progress: 'Hallway progress',
     menu: 'Door menu',
+    deck: 'slide deck',
+    prev: 'Previous slide',
+    next: 'Next slide',
+    play: 'Play the presentation',
+    pause: 'Pause the presentation',
+    studies: 'STUDIES',
+    trophyHint: 'Click a trophy to see it up close',
+    prevTrophy: 'Previous trophy',
+    nextTrophy: 'Next trophy',
+    allTrophies: 'See all the trophies',
   },
 };
 
@@ -89,6 +123,18 @@ function projectNames(lang: Lang): string[] {
 function aboutScreen(lang: Lang) {
   const { profile, ui } = CONTENT[lang];
   return { name: 'Edwin Villalta', role: ui.role, lines: profile.facts.map(([, v]) => v) };
+}
+
+/** The pages of the book on the reception's counter, until the page itself covers them. */
+function contactBook(lang: Lang) {
+  const k = CONTENT[lang].contact;
+  return { title: k.title, lines: [EMAIL, LINKEDIN_LABEL, k.location] };
+}
+
+/** What the TV of the skills room shows until the presentation itself covers it. */
+function firstSlide(lang: Lang) {
+  const { kicker, title, groups } = CONTENT[lang].skills;
+  return { kicker, title, items: groups.map((g) => g.head) };
 }
 
 function doorDefs(lang: Lang): DoorDef[] {
@@ -295,11 +341,101 @@ function ProjectsRoom({ c, lang }: { c: Content; lang: Lang }) {
   );
 }
 
-function SkillsRoom({ c }: { c: Content }) {
+/** One pencil icon per group of skills, in the order of the content. */
+const SKILL_ICONS = [
+  'M14 14 L4 24 L14 34 M34 14 L44 24 L34 34 M28 8 L20 40',
+  'M24 4 L41 11 V23 C41 34 33 41 24 45 C15 41 7 34 7 23 V11 Z M16 24 L22 30 L33 17',
+  'M24 16 A8 8 0 1 0 24 32 A8 8 0 1 0 24 16 M24 4 V11 M24 37 V44 M4 24 H11 M37 24 H44 M10 10 L15 15 M33 33 L38 38 M38 10 L33 15 M15 33 L10 38',
+  'M8 11 C8 3 40 3 40 11 C40 19 8 19 8 11 V37 C8 45 40 45 40 37 V11 M8 24 C8 32 40 32 40 24',
+  'M13 13 V35 M13 24 C13 24 35 26 35 14 M13 4 A4.5 4.5 0 1 0 13 13 A4.5 4.5 0 1 0 13 4 M13 35 A4.5 4.5 0 1 0 13 44 A4.5 4.5 0 1 0 13 35 M35 5 A4.5 4.5 0 1 0 35 14 A4.5 4.5 0 1 0 35 5',
+  'M24 12 C18 6 10 6 4 8 V38 C10 36 18 36 24 42 C30 36 38 36 44 38 V8 C38 6 30 6 24 12 V42',
+];
+const SLIDE_MS = 6000;
+
+/** The skills as a slide deck, shown on the room's TV. It plays by itself until someone takes over. */
+function SkillsDeck({ c, lang }: { c: Content; lang: Lang }) {
+  const { groups } = c.skills;
+  const t = UI_TEXT[lang];
+  const [at, setAt] = useState(0);
+  const [playing, setPlaying] = useState(() => !prefersReducedMotion());
+  const [held, setHeld] = useState(false);
+  const n = groups.length;
+
+  useEffect(() => {
+    if (!playing || held) return;
+    const id = window.setTimeout(() => setAt((i) => (i + 1) % n), SLIDE_MS);
+    return () => clearTimeout(id);
+  }, [at, playing, held, n]);
+
+  const go = useCallback(
+    (i: number) => {
+      setPlaying(false);
+      setAt((i + n) % n);
+    },
+    [n],
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') go(at + 1);
+      else if (e.key === 'ArrowLeft') go(at - 1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [at, go]);
+
+  const g = groups[at];
+  return (
+    <section className="sk-deck" aria-roledescription={t.deck} aria-label={c.skills.title}>
+      <div
+        className="sk-slide"
+        key={at}
+        aria-live={playing ? 'off' : 'polite'}
+        onPointerEnter={() => setHeld(true)}
+        onPointerLeave={() => setHeld(false)}
+      >
+        <svg className="sk-slide-icon" viewBox="0 0 48 48" aria-hidden="true">
+          <path d={SKILL_ICONS[at % SKILL_ICONS.length]} />
+        </svg>
+        <div>
+          <h3 className="sk-hand">{g.head}</h3>
+          <ul className="sk-slide-items">
+            {g.text.split(/, | · /).map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      <div className="sk-deck-nav">
+        <button type="button" onClick={() => go(at - 1)} aria-label={t.prev}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 L8 12 L15 19" /></svg>
+        </button>
+        <button type="button" onClick={() => setPlaying((p) => !p)} aria-label={playing ? t.pause : t.play}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d={playing ? 'M9 6 V18 M15 6 V18' : 'M8 5 L18 12 L8 19 Z'} /></svg>
+        </button>
+        <button type="button" onClick={() => go(at + 1)} aria-label={t.next}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 L16 12 L9 19" /></svg>
+        </button>
+        <span className="sk-deck-dots">
+          {groups.map((x, i) => (
+            <button key={x.head} type="button" aria-label={x.head} aria-current={i === at || undefined} onClick={() => go(i)} />
+          ))}
+        </span>
+        <span className="sk-deck-count" aria-hidden="true">
+          {at + 1} / {n}
+        </span>
+      </div>
+    </section>
+  );
+}
+
+/** On the TV the skills are a slide deck; beside the view, or without 3D, a plain list (sketch.css shows one of the two). */
+function SkillsRoom({ c, lang }: { c: Content; lang: Lang }) {
   const s = c.skills;
   return (
     <>
       <RoomHeading kicker={s.kicker} title={s.title} />
+      <SkillsDeck c={c} lang={lang} />
       <ul className="sk-groups">
         {s.groups.map((g) => (
           <li key={g.head}>
@@ -312,21 +448,106 @@ function SkillsRoom({ c }: { c: Content }) {
   );
 }
 
+interface Award {
+  kind: 'degree' | 'certificate' | 'language';
+  /** The group it belongs to, as the list names it. */
+  group: string;
+  label: string;
+  meta: string;
+  text: string;
+}
+
+/** One trophy per study, certification and language. */
+function awards(lang: Lang): Award[] {
+  const e = CONTENT[lang].education;
+  return [
+    ...e.studies.map((x): Award => ({ kind: 'degree', group: UI_TEXT[lang].studies, label: x.head ?? x.text, meta: x.meta ?? '', text: x.text })),
+    ...e.certs.map((x): Award => ({ kind: 'certificate', group: e.certsLabel, label: x.text, meta: x.meta ?? '', text: '' })),
+    ...e.langs.map((x): Award => ({ kind: 'language', group: e.langsLabel, label: x.head ?? '', meta: x.text, text: '' })),
+  ];
+}
+
+/** Over the trophy room: a row of names to choose from, and the details of the trophy the camera stands at. */
+function TrophyGuide({ lang, at, onSelect }: { lang: Lang; at: number | null; onSelect: (i: number | null) => void }) {
+  const t = UI_TEXT[lang];
+  const list = awards(lang);
+  const n = list.length;
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (at !== null) cardRef.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') onSelect(at === null ? 0 : (at + 1) % n);
+      else if (e.key === 'ArrowLeft') onSelect(at === null ? n - 1 : (at - 1 + n) % n);
+      else if (e.key === 'Escape' && at !== null) {
+        // first back to the whole row; the next Escape leaves the room
+        e.stopImmediatePropagation();
+        onSelect(null);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [at, n, onSelect]);
+
+  if (at === null) {
+    return (
+      <div className="sk-trophy-row">
+        <p className="sk-hand">{t.trophyHint}</p>
+        <ul>
+          {list.map((a, i) => (
+            <li key={a.label}>
+              <button type="button" onClick={() => onSelect(i)}>
+                <span>{a.group}</span>
+                {a.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+  const a = list[at];
+  return (
+    <div className="sk-trophy-card" ref={cardRef} tabIndex={-1} key={at}>
+      <p className="sk-kicker">{a.group}</p>
+      <h3 className="sk-hand">{a.label}</h3>
+      {a.meta && <p className="sk-trophy-meta">{a.meta}</p>}
+      {a.text && a.text !== a.label && <p className="sk-body">{a.text}</p>}
+      <div className="sk-trophy-nav">
+        <button type="button" onClick={() => onSelect((at - 1 + n) % n)} aria-label={t.prevTrophy}>
+          ←
+        </button>
+        <span>
+          {at + 1} / {n}
+        </span>
+        <button type="button" onClick={() => onSelect((at + 1) % n)} aria-label={t.nextTrophy}>
+          →
+        </button>
+        <button type="button" className="sk-link-btn" onClick={() => onSelect(null)}>
+          {t.allTrophies}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function EducationRoom({ c }: { c: Content }) {
   const e = c.education;
   return (
     <>
       <RoomHeading kicker={e.kicker} title={e.title} />
-      <ItemList items={e.studies} />
-      <div className="sk-two">
-        <section>
-          <p className="sk-kicker sk-gap">{e.certsLabel}</p>
-          <ItemList items={e.certs} />
-        </section>
-        <section>
-          <p className="sk-kicker sk-gap">{e.langsLabel}</p>
-          <ItemList items={e.langs} />
-        </section>
+      <div className="sk-studies">
+        <ItemList items={e.studies} />
+        <div className="sk-two">
+          <section>
+            <p className="sk-kicker sk-gap">{e.certsLabel}</p>
+            <ItemList items={e.certs} />
+          </section>
+          <section>
+            <p className="sk-kicker sk-gap">{e.langsLabel}</p>
+            <ItemList items={e.langs} />
+          </section>
+        </div>
       </div>
     </>
   );
@@ -348,7 +569,9 @@ function ContactRoom({ c }: { c: Content }) {
           <dt>{k.linkedinLabel}</dt>
           <dd>
             <a href={LINKEDIN} target="_blank" rel="noopener noreferrer">
-              {LINKEDIN_LABEL}
+              {LINKEDIN_LABEL.replace(/[^/]*$/, '')}
+              <wbr />
+              {LINKEDIN_LABEL.replace(/^.*\//, '')}
             </a>
           </dd>
         </div>
@@ -374,7 +597,7 @@ function RoomBody({ id, c, lang }: { id: RoomId; c: Content; lang: Lang }): Reac
     case 'projects':
       return <ProjectsRoom c={c} lang={lang} />;
     case 'skills':
-      return <SkillsRoom c={c} />;
+      return <SkillsRoom c={c} lang={lang} />;
     case 'education':
       return <EducationRoom c={c} />;
     case 'contact':
@@ -388,12 +611,16 @@ function Room({
   lang,
   closing,
   onClose,
+  trophy,
+  onTrophy,
 }: {
   id: RoomId;
   c: Content;
   lang: Lang;
   closing: boolean;
   onClose: () => void;
+  trophy: number | null;
+  onTrophy: (i: number | null) => void;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -439,6 +666,7 @@ function Room({
         <span className="sk-room-tag sk-hand" aria-hidden="true">
           {DOOR_LABELS[lang][id]}
         </span>
+        {id === 'education' && <TrophyGuide lang={lang} at={trophy} onSelect={onTrophy} />}
         <RoomBody id={id} c={c} lang={lang} />
       </div>
     </div>
@@ -459,6 +687,8 @@ export default function SketchApp() {
   const [room, setRoom] = useState<RoomId | null>(null);
   const [hover, setHover] = useState<RoomId | null>(null);
   const [inOffice, setInOffice] = useState(false);
+  /** The trophy the camera stands at in the education room; null for the whole row. */
+  const [trophy, setTrophy] = useState<number | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   /** The page is sliding out; it unmounts when the animation ends. */
   const [closing, setClosing] = useState(false);
@@ -484,6 +714,11 @@ export default function SketchApp() {
 
   const c = CONTENT[lang];
   const t = UI_TEXT[lang];
+
+  useEffect(() => {
+    if (room !== 'education') setTrophy(null);
+    else void corridorRef.current?.focusTrophy(trophy);
+  }, [room, trophy]);
 
   const clear = (ref: { current: number | null }) => {
     if (ref.current !== null) {
@@ -636,7 +871,7 @@ export default function SketchApp() {
           if (cancelled || !hostRef.current) return null;
           try {
             const corridor = new Corridor(hostRef.current, doorDefs(langRef.current), {
-              onEnter: (id) => openRoom(id, id === 'about' || id === 'projects' ? 120 : 450),
+              onEnter: (id) => openRoom(id, 120),
               onHover: (id) => {
                 hoverRef.current = id;
                 setHover(id);
@@ -646,11 +881,17 @@ export default function SketchApp() {
                 paintProgress();
               },
               onOffice: (inside) => setInOffice(inside),
+              onTrophy: (i) => setTrophy(i),
             }, {
               name: CONTENT[langRef.current].cover.top,
               entrance: CONTENT[langRef.current].cover.title,
               projects: projectNames(langRef.current),
               about: aboutScreen(langRef.current),
+              slide: firstSlide(langRef.current),
+              book: contactBook(langRef.current),
+              note: UI_TEXT[langRef.current].note,
+              trophies: awards(langRef.current),
+              trophiesTitle: CONTENT[langRef.current].education.title,
               streetOnly: new URLSearchParams(location.search).has('poster'),
             });
             corridorRef.current = corridor;
@@ -727,7 +968,9 @@ export default function SketchApp() {
     langRef.current = lang;
     document.documentElement.lang = lang;
     document.title = `Edwin Villalta | ${c.cover.title}`;
-    corridorRef.current?.setLabels(doorDefs(lang), projectNames(lang), aboutScreen(lang));
+    corridorRef.current?.setLabels(doorDefs(lang), projectNames(lang), aboutScreen(lang), firstSlide(lang), contactBook(lang));
+    corridorRef.current?.setTrophies(awards(lang), CONTENT[lang].education.title);
+    corridorRef.current?.setNote(UI_TEXT[lang].note);
     corridorRef.current?.setEntranceLabel(c.cover.title);
   }, [lang, c]);
 
@@ -820,6 +1063,9 @@ export default function SketchApp() {
 
       {(mode === '3d' || mode === 'loading') && !room && (
         <>
+          <p role="status" style={{ position: 'absolute', width: 1, height: 1, margin: 0, overflow: 'hidden', clipPath: 'inset(50%)' }}>
+            {inOffice ? t.note : ''}
+          </p>
           <p className="sk-hint" hidden={walking}>
             {inOffice ? t.office : hover ? <strong className="sk-hand">{DOOR_LABELS[lang][hover]}</strong> : t.hint}
           </p>
@@ -853,7 +1099,7 @@ export default function SketchApp() {
         </main>
       )}
 
-      {room && <Room id={room} c={c} lang={lang} closing={closing} onClose={closeRoom} />}
+      {room && <Room id={room} c={c} lang={lang} closing={closing} onClose={closeRoom} trophy={trophy} onTrophy={setTrophy} />}
     </div>
   );
 }
