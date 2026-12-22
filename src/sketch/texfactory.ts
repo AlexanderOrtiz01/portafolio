@@ -4,11 +4,18 @@ import { GENERATORS, type GenArgs, type GenName } from './texgen';
 
 type Source = ImageBitmap | HTMLCanvasElement | OffscreenCanvas;
 interface Done {
-  image: Source;
+  /** Shared by every texture over this drawing, so it is on the GPU once however often it is reused. */
+  source: THREE.Source;
   repeat: boolean;
   /** ImageBitmaps come flipped from the worker; canvases are flipped by WebGL on upload. */
   flipY: boolean;
 }
+
+const sourceOf = (image: Source): THREE.Source => {
+  const s = new THREE.Source(image);
+  s.needsUpdate = true;
+  return s;
+};
 
 const workerSupported = () =>
   typeof Worker !== 'undefined' &&
@@ -29,7 +36,8 @@ const workerSupported = () =>
  * repeat and offset) over the shared image.
  */
 export class TextureFactory {
-  private readonly worker: Worker | null = null;
+  /** Several, so the drawings are made side by side; empty where workers cannot draw. */
+  private workers: { w: Worker; due: number }[] = [];
   private readonly done = new Map<string, Promise<Done>>();
   private readonly waiting = new Map<number, { resolve: (d: Done) => void; reject: (e: unknown) => void }>();
   private readonly bitmaps: ImageBitmap[] = [];
@@ -45,19 +53,25 @@ export class TextureFactory {
   constructor(private readonly onReady: (tex: THREE.Texture) => void) {
     if (workerSupported()) {
       try {
-        this.worker = new Worker(new URL('./texture.worker.ts', import.meta.url), { type: 'module' });
-        this.worker.onmessage = (e: MessageEvent<{ id: number; bitmap?: ImageBitmap; repeat?: boolean; error?: string }>) => {
-          const w = this.waiting.get(e.data.id);
-          if (!w) return;
-          this.waiting.delete(e.data.id);
-          if (e.data.bitmap) {
-            this.bitmaps.push(e.data.bitmap);
-            w.resolve({ image: e.data.bitmap, repeat: !!e.data.repeat, flipY: false });
-          } else w.reject(new Error(e.data.error));
-        };
-        this.worker.postMessage({ type: 'font', family: 'Caveat', weight: '700', url: new URL(signFontUrl, location.href).href });
+        const n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 2));
+        for (let i = 0; i < n; i++) {
+          const x = { w: new Worker(new URL('./texture.worker.ts', import.meta.url), { type: 'module' }), due: 0 };
+          x.w.onmessage = (e: MessageEvent<{ id: number; bitmap?: ImageBitmap; repeat?: boolean; error?: string }>) => {
+            const w = this.waiting.get(e.data.id);
+            if (!w) return;
+            x.due--;
+            this.waiting.delete(e.data.id);
+            if (e.data.bitmap) {
+              this.bitmaps.push(e.data.bitmap);
+              w.resolve({ source: sourceOf(e.data.bitmap), repeat: !!e.data.repeat, flipY: false });
+            } else w.reject(new Error(e.data.error));
+          };
+          x.w.postMessage({ type: 'font', family: 'Caveat', weight: '700', url: new URL(signFontUrl, location.href).href });
+          this.workers.push(x);
+        }
       } catch {
-        this.worker = null;
+        this.workers.forEach((x) => x.w.terminate());
+        this.workers = [];
       }
     }
   }
@@ -83,7 +97,7 @@ export class TextureFactory {
     tex.userData.gen = [name, args];
     tex.userData.ready = p.then((d) => {
       if (this.disposed) return;
-      tex.image = d.image;
+      tex.source = d.source;
       tex.flipY = d.flipY;
       tex.anisotropy = this.anisotropy;
       if (d.repeat) {
@@ -95,7 +109,8 @@ export class TextureFactory {
         tex.generateMipmaps = false;
         tex.minFilter = THREE.LinearFilter;
       }
-      tex.needsUpdate = true;
+      // not needsUpdate: that would mark the shared source as changed and send it again
+      tex.version++;
       this.onReady(tex);
     });
     return tex;
@@ -113,25 +128,27 @@ export class TextureFactory {
   }
 
   private draw(name: GenName, args: unknown[]): Promise<Done> {
-    if (this.worker) {
+    if (this.workers.length) {
+      const x = this.workers.reduce((a, b) => (b.due < a.due ? b : a));
+      x.due++;
       const id = this.nextId++;
       return new Promise<Done>((resolve, reject) => {
         this.waiting.set(id, { resolve, reject });
-        this.worker!.postMessage({ type: 'draw', id, name, args, scale: this.scale });
+        x.w.postMessage({ type: 'draw', id, name, args, scale: this.scale });
       }).catch(() => this.drawHere(name, args));
     }
     return this.drawHere(name, args);
   }
 
   private async drawHere(name: GenName, args: unknown[]): Promise<Done> {
-    if (name === 'sign' && typeof document !== 'undefined' && 'fonts' in document) {
+    if ((name === 'sign' || (name as string) === 'whiteboard') && typeof document !== 'undefined' && 'fonts' in document) {
       await document.fonts.load('700 64px Caveat').catch(() => undefined);
     }
     return new Promise((resolve) => {
       this.queue.push(() => {
         const gen = GENERATORS[name] as (...a: unknown[]) => THREE.CanvasTexture;
         const t = gen(...args);
-        resolve({ image: t.image as Source, repeat: t.wrapS === THREE.RepeatWrapping, flipY: true });
+        resolve({ source: sourceOf(t.image as Source), repeat: t.wrapS === THREE.RepeatWrapping, flipY: true });
       });
       this.pump();
     });
@@ -156,7 +173,7 @@ export class TextureFactory {
 
   dispose(): void {
     this.disposed = true;
-    this.worker?.terminate();
+    this.workers.forEach((x) => x.w.terminate());
     this.queue = [];
     this.bitmaps.forEach((b) => b.close());
   }

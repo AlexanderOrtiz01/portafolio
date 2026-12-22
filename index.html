@@ -18,7 +18,7 @@
         background: #f3eee3;
         color: #2a2826;
       }
-      /* The street, drawn once and saved as a picture: the first view, until the 3D fades in. */
+      /* The street, drawn once and saved as a picture: the first view, until the 3D is ready. */
       #sk-poster {
         position: fixed;
         inset: 0;
@@ -53,6 +53,8 @@
       #sk-loader.is-done {
         opacity: 0;
         visibility: hidden;
+        /* the hallway takes the scroll while the loader is still fading */
+        pointer-events: none;
       }
       #sk-loader svg {
         width: min(220px, 50vw);
@@ -132,8 +134,9 @@
         var el = document.getElementById('sk-loader');
         var bar = el.querySelector('.bar i');
         var steps = 0;
-        var total = 4;
+        var total = 5;
         function step() {
+          if (steps >= total) return;
           steps++;
           bar.style.width = Math.round((steps / total) * 100) + '%';
           if (steps === total) setTimeout(done, 250);
@@ -143,7 +146,7 @@
           root.classList.add('sk-loaded');
           setTimeout(function () { el.remove(); }, 700);
         }
-        // the sketch animation, the poster, the fonts and the page itself
+        // the sketch animation, the poster, the fonts, the page itself and the 3D scene (SketchApp.tsx)
         setTimeout(step, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1300);
         addEventListener('DOMContentLoaded', function () {
           var img = document.querySelector('#sk-poster img');
@@ -153,8 +156,9 @@
         });
         if (document.readyState === 'complete') step();
         else addEventListener('load', step);
+        addEventListener('sk-scene-ready', step, { once: true });
         // never keep the building hidden for long, whatever happens
-        setTimeout(function () { if (steps < total) { steps = total - 1; step(); } }, 6000);
+        setTimeout(function () { if (steps < total) { steps = total - 1; step(); } }, 9000);
       })();
     </script>
     <div id="root"></div>

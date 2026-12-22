@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildMeetingRoom } from './meeting';
 import { PAPER, type SketchKind } from './textures';
 import { TextureFactory } from './texfactory';
 
@@ -19,6 +20,8 @@ export interface CorridorOptions {
   name?: string;
   /** Smaller line under the name. */
   entrance?: string;
+  /** Names on the whiteboard of the projects room. */
+  projects?: string[];
   /** Never build the inside on its own (capturing the poster, which only shows the street). */
   streetOnly?: boolean;
 }
@@ -131,7 +134,6 @@ export class Corridor {
   private texTimer = 0;
   /** The corridor and the balcony are built on first interaction or when the page goes idle. */
   private interior = false;
-  private interiorTimer = 0;
   private doorDefs: DoorDef[];
   private readonly endZ: number;
   /** Set when something changed and the next frame must be drawn. */
@@ -140,14 +142,25 @@ export class Corridor {
   private pointerMoved = false;
   /** The balcony every door opens onto; rendered instead of the corridor while inside. */
   private readonly balcony = new THREE.Scene();
+  /** The meeting room behind the projects door. */
+  private readonly meeting = new THREE.Scene();
+  private meetingBoard: THREE.MeshBasicMaterial | null = null;
+  private projects: string[];
+  /** A door asked for while the camera was still backing out of another room. */
+  private nextDoor: RoomId | null = null;
   private active: THREE.Scene = this.scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly entranceLeaves: THREE.Object3D[] = [];
   private entranceSignMat: THREE.MeshBasicMaterial | null = null;
   private readonly entranceName: string;
   private entranceLabel: string;
-  /** Resolves once every drawing of the street is on the GPU. */
-  readonly streetReady: Promise<unknown>;
+  /** Resolves once street and inside are drawn, on the GPU and rendered once (the street alone with streetOnly). */
+  readonly ready: Promise<unknown>;
+  /** The balcony's sign for every door label, drawn ahead so none is made while walking through a door. */
+  private readonly balconySigns = new Map<string, THREE.Texture>();
+  /** The door whose name the balcony's sign shows. */
+  private signDoor: Door | null = null;
+  private cloudWait = 0;
   private entranceOpen = 0;
   private hoverEntrance = false;
   private balconySignMat: THREE.MeshBasicMaterial | null = null;
@@ -212,6 +225,7 @@ export class Corridor {
     this.cb = cb;
     this.entranceName = opts.name ?? 'Edwin Villalta';
     this.entranceLabel = opts.entrance ?? 'Portfolio';
+    this.projects = opts.projects ?? [];
     this.reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     let renderer: THREE.WebGLRenderer;
@@ -262,8 +276,9 @@ export class Corridor {
     const endZ = lastZ - 5;
     this.scene.fog = new THREE.Fog(PAPER, 9, Math.abs(endZ - START_Z) + 2);
 
-    this.portalRT = new THREE.WebGLRenderTarget(1, 1, { samples: (window.devicePixelRatio || 1) < 1.5 ? 4 : 0, depthBuffer: true });
+    this.portalRT = new THREE.WebGLRenderTarget(1, 1, { samples: 0, depthBuffer: true });
     this.portalRT.texture.colorSpace = THREE.SRGBColorSpace;
+    this.portalRT.scissorTest = true;
     this.portalMat = new THREE.ShaderMaterial({
       uniforms: {
         uMap: { value: this.portalRT.texture },
@@ -294,21 +309,9 @@ export class Corridor {
     this.doorDefs = doors.slice();
     this.endZ = endZ;
     this.buildFacade();
-    const street = new Set<THREE.Texture>();
-    this.scene.traverse((o) => {
-      const mat = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
-      for (const m of mat ? [mat].flat() : []) {
-        const map = (m as THREE.MeshBasicMaterial).map;
-        if (map) street.add(map);
-      }
-    });
-    this.streetReady = Promise.all([...street].map((t) => this.whenUploaded(t)));
+    // the street's drawings are asked for first, the inside's right behind them
+    this.ready = opts.streetOnly ? this.drawnIn([this.scene]) : Promise.resolve().then(() => this.prepareInterior());
     this.compileQueue.push({ scene: this.scene, target: null });
-    if (!opts.streetOnly) this.interiorTimer = window.setTimeout(() => {
-      const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number };
-      if (w.requestIdleCallback) w.requestIdleCallback(() => this.ensureInterior(), { timeout: 3000 });
-      else this.ensureInterior();
-    }, 5000);
 
     // white flash glued to the camera
     this.flashMat = new THREE.MeshBasicMaterial({
@@ -344,14 +347,19 @@ export class Corridor {
 
   /* ------------------------------------------------------------- public API */
 
-  setLabels(doors: DoorDef[]): void {
+  setLabels(doors: DoorDef[], projects = this.projects): void {
+    const label = (list: DoorDef[]) => list.find((d) => d.id === 'projects')?.label ?? '';
+    const sameBoard = label(doors) === label(this.doorDefs) && projects.join() === this.projects.join();
     this.doorDefs = doors.slice();
+    this.projects = projects;
+    if (this.meetingBoard && !sameBoard) this.swapMap(this.meetingBoard, this.tex('whiteboard', label(doors), projects));
     for (const def of doors) {
       const d = this.doors.find((x) => x.def.id === def.id);
       if (!d) continue;
       d.def = def;
       this.swapMap(d.signMat, this.tex('sign', def.label, 100 + d.index));
     }
+    if (this.interior) doors.forEach((def) => this.balconySign(def.label));
     if (this.current) this.setBalconySign(this.current);
     this.setEntranceLabel(this.entranceLabel);
   }
@@ -403,10 +411,12 @@ export class Corridor {
     };
     this.scene.traverse(visit);
     this.balcony.traverse(visit);
+    this.meeting.traverse(visit);
+    this.office.traverse(visit);
     geos.forEach((g) => g.dispose());
     mats.forEach((m) => m.dispose());
     texs.forEach((t) => t.dispose());
-    clearTimeout(this.interiorTimer);
+    this.balconySigns.forEach((t) => t.dispose());
     clearTimeout(this.texTimer);
     this.portalRT.dispose();
     this.textures.dispose();
@@ -472,10 +482,10 @@ export class Corridor {
     this.nextTask(this.uploadStep);
   };
 
-  /** Run `fn` in a task of its own, in the background where the browser can tell. */
+  /** Run `fn` in a task of its own, after input is handled where the browser can tell. */
   private nextTask(fn: () => void): void {
     const sched = (globalThis as { scheduler?: { postTask?: (f: () => void, o?: { priority: string }) => Promise<unknown> } }).scheduler;
-    if (sched?.postTask) void sched.postTask(fn, { priority: 'background' }).catch(() => undefined);
+    if (sched?.postTask) void sched.postTask(fn, { priority: 'user-visible' }).catch(() => undefined);
     else setTimeout(fn, 0);
   }
 
@@ -919,9 +929,34 @@ export class Corridor {
     b.add(new THREE.LineSegments(fgeo, new THREE.LineBasicMaterial({ color: 0x2a2826, transparent: true, opacity: 0.6 })));
   }
 
+  private balconySign(label: string): THREE.Texture {
+    let tex = this.balconySigns.get(label);
+    if (!tex) this.balconySigns.set(label, (tex = this.tex('sign', label, 800 + this.balconySigns.size)));
+    return tex;
+  }
+
   private setBalconySign(d: Door): void {
-    if (!this.balconySignMat) return;
-    this.swapMap(this.balconySignMat, this.tex('sign', d.def.label, 800 + d.index));
+    const mat = this.balconySignMat;
+    if (!mat) return;
+    this.signDoor = d;
+    const tex = this.balconySign(d.def.label);
+    void this.whenUploaded(tex).then(() => {
+      if (this.disposed || this.signDoor !== d) return;
+      mat.map = tex;
+      mat.visible = true;
+      this.invalidate();
+    });
+  }
+
+  private buildMeeting(): void {
+    const label = this.doorDefs.find((d) => d.id === 'projects')?.label ?? '';
+    const kit = { tex: this.tex, basic: this.basic.bind(this), tiled: this.tiled.bind(this) };
+    this.meetingBoard = buildMeetingRoom(this.meeting, kit, this.projects, label).board;
+  }
+
+  /** What a door opens onto: the meeting room for the projects, the balcony for the rest. */
+  private roomBehind(d: Door): THREE.Scene {
+    return d.def.id === 'projects' ? this.meeting : this.balcony;
   }
 
   /** Move the camera (and the flash glued to it) into `scene`. */
@@ -1105,7 +1140,9 @@ export class Corridor {
   }
 
   private async walkTo(id: RoomId): Promise<void> {
+    if (this.mode === 'exiting') this.nextDoor = id;
     if (this.disposed || this.mode === 'walking' || this.mode === 'opening' || this.mode === 'exiting') return;
+    this.nextDoor = null;
     const d = this.doors.find((x) => x.def.id === id);
     if (!d) return;
     const token = ++this.seq;
@@ -1156,6 +1193,7 @@ export class Corridor {
     if (token !== this.seq || this.disposed) return;
 
     this.mode = 'opening';
+    this.setBalconySign(d); // before the leaf moves: the sign shows through the doorway
     this.z = this.targetZ = d.z;
     await this.tween(0.75, (k) => (d.open = k), easeOut);
     if (token !== this.seq || this.disposed) return;
@@ -1176,7 +1214,7 @@ export class Corridor {
         crossed = true;
         this.current = d;
         this.setBalconySign(d);
-        this.show(this.balcony);
+        this.show(this.roomBehind(d));
         this.yaw += d.side * (Math.PI / 2);
       }
       this.camera.position.set(0, EYE, lerp(p.z, BAL_CAM_Z, (dist - leg1) / leg2));
@@ -1185,7 +1223,7 @@ export class Corridor {
     if (!crossed) {
       this.current = d;
       this.setBalconySign(d);
-      this.show(this.balcony);
+      this.show(this.roomBehind(d));
       this.yaw = 0;
     }
     this.camera.position.set(0, EYE, BAL_CAM_Z);
@@ -1487,18 +1525,63 @@ export class Corridor {
   }
 
   /** Build the corridor, its doors and the balcony, once. */
+  /** Resolves once every texture used in `scenes` is on the GPU. */
+  private drawnIn(scenes: THREE.Scene[]): Promise<unknown> {
+    const maps = new Set<THREE.Texture>();
+    for (const sc of scenes) {
+      sc.traverse((o) => {
+        const mat = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+        for (const m of mat ? [mat].flat() : []) {
+          const map = (m as THREE.MeshBasicMaterial).map;
+          if (map) maps.add(map);
+        }
+      });
+    }
+    return Promise.all([...maps].map((t) => this.whenUploaded(t)));
+  }
+
+  /** Build the inside and draw all of it once out of sight, so the first walk through a door has nothing left to load. */
+  private async prepareInterior(): Promise<void> {
+    if (this.disposed) return;
+    this.ensureInterior();
+    await Promise.all([this.drawnIn([this.scene, this.balcony, this.meeting]), ...[...this.balconySigns.values()].map((t) => this.whenUploaded(t))]);
+    if (this.disposed) return;
+    const r = this.renderer;
+    const culled: THREE.Object3D[] = [];
+    for (const sc of [this.scene, this.balcony, this.meeting]) {
+      sc.traverse((o) => {
+        if (!o.frustumCulled) return;
+        o.frustumCulled = false;
+        culled.push(o);
+      });
+    }
+    r.clippingPlanes = this.portalClip;
+    for (const target of [this.portalRT, null]) {
+      r.setRenderTarget(target);
+      for (const sc of [this.balcony, this.meeting]) r.render(sc, this.camera);
+    }
+    // the street goes last: it is what stays on the canvas
+    r.clippingPlanes = this.noClip;
+    r.render(this.active, this.camera);
+    culled.forEach((o) => (o.frustumCulled = true));
+    this.invalidate();
+  }
+
   private ensureInterior(): void {
     if (this.interior || this.disposed) return;
     this.interior = true;
-    clearTimeout(this.interiorTimer);
     this.buildShell(this.endZ);
     this.doorDefs.forEach((d, i) => this.buildDoor(d, i));
     this.buildDecor();
     this.buildBalcony();
+    this.buildMeeting();
+    this.doorDefs.forEach((d) => this.balconySign(d.label));
     this.compileQueue.push(
       { scene: this.scene, target: null },
       { scene: this.balcony, target: null },
       { scene: this.balcony, target: this.portalRT },
+      { scene: this.meeting, target: null },
+      { scene: this.meeting, target: this.portalRT },
     );
     this.invalidate();
   }
@@ -1520,7 +1603,10 @@ export class Corridor {
   private frame = (now: number): void => {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.frame);
-    const dt = Math.min((now - this.last) / 1000, 0.05);
+    const gap = now - this.last;
+    const dt = Math.min(gap / 1000, 0.05);
+    // after a slow frame the movement carries on from where it was instead of jumping ahead
+    if (gap > 50) for (const t of this.tweens) t.start += Math.min(gap - 50, Math.max(0, now - t.start));
     this.last = now;
     let busy = this.needsRender || this.tweens.length > 0;
     this.needsRender = false;
@@ -1529,6 +1615,7 @@ export class Corridor {
       if (Math.abs(a - b) > 1e-4) busy = true;
     };
 
+    if (this.mode === 'idle' && this.nextDoor) void this.walkTo(this.nextDoor);
     if (this.mode === 'idle') {
       const prev = this.z;
       settle(this.targetZ, this.z);
@@ -1571,7 +1658,12 @@ export class Corridor {
       this.pitch += (pitchT - this.pitch) * k;
     }
     if (this.active === this.balcony && !this.reduced) {
-      busy = true; // the clouds drift
+      // the clouds drift, slowly enough for 30 frames a second
+      this.cloudWait += gap;
+      if (this.cloudWait > 30) {
+        busy = true;
+        this.cloudWait = 0;
+      }
       for (const c of this.clouds) {
         c.mesh.position.x += c.speed * dt;
         if (c.mesh.position.x > c.span / 2) c.mesh.position.x -= c.span;
@@ -1605,7 +1697,7 @@ export class Corridor {
       for (const p of this.pots) p.rotation.y = this.yaw;
       this.renderPortal();
     }
-    this.renderer.clippingPlanes = this.active === this.balcony ? this.portalClip : this.noClip;
+    this.renderer.clippingPlanes = this.active === this.balcony || this.active === this.meeting ? this.portalClip : this.noClip;
     this.renderer.render(this.active, this.camera);
     // shaders compile after a render, once the clipping state they depend on is set
     if (this.compileQueue.length && !this.compiling) {
@@ -1629,6 +1721,31 @@ export class Corridor {
     return best;
   }
 
+  /** Limit the portal's drawing to the doorway's rectangle on screen; nothing outside it is ever shown. */
+  private scissorToDoor(d: Door): void {
+    const rt = this.portalRT;
+    let [x0, y0, x1, y1] = [1, 1, -1, -1];
+    const p = new THREE.Vector4();
+    for (const dz of [-DOOR_W / 2, DOOR_W / 2]) {
+      for (const y of [0, DOOR_H]) {
+        p.set(d.doorX, y, d.z + dz, 1).applyMatrix4(this.camera.matrixWorldInverse).applyMatrix4(this.camera.projectionMatrix);
+        if (p.w < 0.05) {
+          // a corner is behind the camera: the doorway may fill the screen
+          rt.scissor.set(0, 0, rt.width, rt.height);
+          return;
+        }
+        x0 = Math.min(x0, p.x / p.w);
+        x1 = Math.max(x1, p.x / p.w);
+        y0 = Math.min(y0, p.y / p.w);
+        y1 = Math.max(y1, p.y / p.w);
+      }
+    }
+    const px = (v: number, size: number) => clamp((v * 0.5 + 0.5) * size, 0, size);
+    const left = Math.max(0, Math.floor(px(x0, rt.width)) - 2);
+    const bottom = Math.max(0, Math.floor(px(y0, rt.height)) - 2);
+    rt.scissor.set(left, bottom, Math.max(1, Math.ceil(px(x1, rt.width)) + 2 - left), Math.max(1, Math.ceil(px(y1, rt.height)) + 2 - bottom));
+  }
+
   /** Render the balcony as seen through the open doorway into the portal texture. */
   private renderPortal(): void {
     const d = this.portalDoor();
@@ -1641,9 +1758,10 @@ export class Corridor {
     pc.matrixWorld.multiplyMatrices(d.toBalcony, cam.matrixWorld);
     pc.matrixWorldInverse.copy(pc.matrixWorld).invert();
     const r = this.renderer;
+    this.scissorToDoor(d);
     r.clippingPlanes = this.portalClip;
     r.setRenderTarget(this.portalRT);
-    r.render(this.balcony, pc);
+    r.render(this.roomBehind(d), pc);
     r.setRenderTarget(null);
     r.clippingPlanes = this.noClip;
     this.portalMat.uniforms.uReady.value = 1;

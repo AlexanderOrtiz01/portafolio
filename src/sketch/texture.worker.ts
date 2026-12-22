@@ -38,7 +38,7 @@ self.onmessage = async (e: MessageEvent<FontMsg | DrawMsg>) => {
     return;
   }
   try {
-    if (m.name === 'sign') await fontReady;
+    if (m.name === 'sign' || m.name === 'whiteboard') await fontReady;
     const gen = GENERATORS[m.name] as (...a: unknown[]) => { image: OffscreenCanvas; wrapS: number };
     const tex = gen(...m.args);
     const canvas = tex.image;

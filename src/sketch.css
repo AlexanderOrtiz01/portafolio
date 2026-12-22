@@ -89,9 +89,12 @@ a {
   inset: 0;
   z-index: 1;
   pointer-events: none;
+  /* the grain is dark specks with alpha: plain compositing looks the same as multiply
+     on paper, and the live canvas under it needs no re-blending every frame */
   background-image: var(--grain);
-  mix-blend-mode: multiply;
   opacity: 0.7;
+  will-change: transform;
+  contain: strict;
 }
 
 /* ---------------------------------------------------------------- */
@@ -111,6 +114,7 @@ a {
   background: linear-gradient(rgba(243, 238, 227, 0.94) 65%, rgba(243, 238, 227, 0));
   pointer-events: none;
   transition: opacity 0.4s var(--ease);
+  will-change: opacity;
 }
 
 /* While the camera walks to a door the chrome steps back. */
@@ -253,6 +257,7 @@ a {
   background: var(--graphite);
   transform-origin: left;
   transition: transform 0.15s linear;
+  will-change: transform;
 }
 
 .sk-loading {
@@ -353,9 +358,20 @@ a {
   display: grid;
   place-items: center end;
   padding: clamp(0.5rem, 3vw, 2.5rem);
-  /* the balcony stays visible on the left; the page sits on the right */
+  contain: layout paint;
+}
+
+/* The backdrop fades on its own layer, so the page is not nested in a second
+   full-screen opacity group. The balcony stays visible on the left. */
+.sk-room::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background: linear-gradient(90deg, transparent 0 35%, rgba(244, 241, 234, 0.55) 100%);
   animation: sk-fade-in 0.5s var(--ease) both;
+  will-change: opacity;
 }
 
 .sk-page {
@@ -377,12 +393,18 @@ a {
     6px 8px 0 0 var(--faint),
     0 30px 60px -20px rgba(43, 43, 43, 0.45);
   animation: sk-page-in 0.6s var(--ease) both;
+  /* rasterised once (grain, shadow, pencil filter), then only moved */
+  will-change: transform, opacity;
+  contain: layout paint;
 }
 
 /* Leaving: the page slides back out to the right, the backdrop fades. */
 .sk-room[data-closing] {
-  animation: sk-fade-out 0.25s ease-in both;
   pointer-events: none;
+}
+
+.sk-room[data-closing]::before {
+  animation: sk-fade-out 0.25s ease-in both;
 }
 
 .sk-room[data-closing] .sk-page {
@@ -913,6 +935,9 @@ a {
 @media (max-width: 860px) {
   .sk-room {
     place-items: end center;
+  }
+
+  .sk-room::before {
     background: linear-gradient(180deg, transparent 0 20%, rgba(244, 241, 234, 0.6) 100%);
   }
 
@@ -1127,7 +1152,7 @@ body {
 }
 
 /* --- room page ----------------------------------------------------- */
-.sk-room {
+.sk-room::before {
   background: linear-gradient(90deg, transparent 0 35%, rgba(243, 238, 227, 0.6) 100%);
 }
 
@@ -1249,12 +1274,12 @@ body {
   background: var(--hatch), var(--hatch-x);
   opacity: 0.8;
   pointer-events: none;
-  transition: inset 0.35s var(--ease);
+  transition: transform 0.35s var(--ease);
 }
 
 .sk-card:hover::before,
 .sk-card:focus-within::before {
-  inset: 13px -13px -13px 13px;
+  transform: translate(4px, 4px);
 }
 
 .sk-card-btn {
@@ -1531,10 +1556,9 @@ body {
 .sk-chips li {
   --c: var(--cobalt);
   background-image:
-    repeating-linear-gradient(-60deg, color-mix(in srgb, var(--c) 30%, transparent) 0 2px, color-mix(in srgb, var(--c) 14%, transparent) 2px 4px),
-    var(--grain);
-  background-size: auto, auto;
-  background-repeat: repeat, repeat;
+    repeating-linear-gradient(-60deg, color-mix(in srgb, var(--c) 30%, transparent) 0 2px, color-mix(in srgb, var(--c) 14%, transparent) 2px 4px);
+  background-size: auto;
+  background-repeat: repeat;
   background-color: color-mix(in srgb, var(--c) 10%, #fbf8f0);
   border: 1.5px solid color-mix(in srgb, var(--c) 55%, var(--graphite));
   border-radius: 999px;

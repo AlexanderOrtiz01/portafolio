@@ -80,6 +80,11 @@ const asList = (logo?: string | string[]) => (logo ? (Array.isArray(logo) ? logo
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
+/** The projects proper: the gallery's last card, about QA, has no logo and is not one. */
+function projectNames(lang: Lang): string[] {
+  return CONTENT[lang].cases.filter((k) => k.logo).map((k) => k.name);
+}
+
 function doorDefs(lang: Lang): DoorDef[] {
   return ROOM_ORDER.map((id) => ({ id, label: DOOR_LABELS[lang][id] }));
 }
@@ -441,14 +446,13 @@ function Room({
 export default function SketchApp() {
   const [lang, setLang] = useState<Lang>(detectLang);
   const [mode, setMode] = useState<'loading' | '3d' | 'flat'>('loading');
-  /** The 3D has drawn its first frames and has faded in over the static poster. */
+  /** The 3D is drawn and warmed up: it takes the place of the static poster. */
   const [ready, setReady] = useState(false);
   /** Starts the 3D (once); resolves with the corridor, or null when only the flat doors work. */
   const start3d = useRef<() => Promise<Corridor | null>>(() => Promise.resolve(null));
   const [room, setRoom] = useState<RoomId | null>(null);
   const [hover, setHover] = useState<RoomId | null>(null);
   const [inOffice, setInOffice] = useState(false);
-  const [progress, setProgress] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   /** The page is sliding out; it unmounts when the animation ends. */
   const [closing, setClosing] = useState(false);
@@ -456,6 +460,9 @@ export default function SketchApp() {
   const [walking, setWalking] = useState(false);
 
   const hostRef = useRef<HTMLDivElement>(null);
+  /** Hallway progress, 0..1. It changes every frame, so it goes straight to the DOM, not through state. */
+  const progressValue = useRef(0);
+  const progressEl = useRef<HTMLDivElement | null>(null);
   const corridorRef = useRef<Corridor | null>(null);
   const langRef = useRef(lang);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -478,6 +485,24 @@ export default function SketchApp() {
       ref.current = null;
     }
   };
+
+  const paintProgress = useCallback(() => {
+    const el = progressEl.current;
+    if (!el) return;
+    const p = Math.max(0, Math.min(1, progressValue.current));
+    const now = String(Math.round(p * 100));
+    if (el.getAttribute('aria-valuenow') !== now) el.setAttribute('aria-valuenow', now);
+    (el.firstElementChild as HTMLElement).style.transform = `scaleX(${p})`;
+  }, []);
+
+  /** The bar unmounts while a room is open: paint the last value when it comes back. */
+  const mountProgress = useCallback(
+    (el: HTMLDivElement | null) => {
+      progressEl.current = el;
+      paintProgress();
+    },
+    [paintProgress],
+  );
 
   const stopWalking = useCallback(() => {
     clear(walkTimer);
@@ -545,7 +570,7 @@ export default function SketchApp() {
       if (document.activeElement instanceof HTMLElement) returnFocus.current = document.activeElement;
       const corridor = corridorRef.current;
       if (!corridor) {
-        // the 3D has not started yet: start it and walk once it is there
+        // the 3D is still on its way: walk once it is there
         if (mode === 'loading') {
           startWalking();
           void start3d.current().then((c) => {
@@ -555,7 +580,7 @@ export default function SketchApp() {
               pendingOpen.current = window.setTimeout(() => {
                 pendingOpen.current = null;
                 openRoom(id);
-              }, prefersReducedMotion() ? 800 : 9000);
+              }, prefersReducedMotion() ? 800 : 14000);
             } else openRoom(id);
           });
           return;
@@ -576,7 +601,7 @@ export default function SketchApp() {
       pendingOpen.current = window.setTimeout(() => {
         pendingOpen.current = null;
         openRoom(id);
-      }, prefersReducedMotion() ? 800 : 9000);
+      }, prefersReducedMotion() ? 800 : 14000);
     },
     [openRoom, startWalking, mode],
   );
@@ -586,20 +611,20 @@ export default function SketchApp() {
     if (hoverRef.current && !roomRef.current) startWalking();
   }, [startWalking]);
 
-  // The first view is a static poster of the street (index.html). The 3D only starts on the first
-  // interaction (a move of the mouse is enough), so three.js never competes with the
-  // first paint or the first input; it fades in over the poster when its first frames are drawn.
+  // The 3D starts at mount, behind the pencil loader (index.html), which stays until
+  // 'sk-scene-ready'. The static poster is only seen if the loader gives up waiting first.
   useEffect(() => {
     let cancelled = false;
     let started: Promise<Corridor | null> | null = null;
     let fadeTimer = 0;
-    const events = ['pointerdown', 'pointermove', 'wheel', 'touchstart', 'keydown', 'scroll'] as const;
-    const onFirstInput = () => void start();
-    const unlisten = () => events.forEach((e) => window.removeEventListener(e, onFirstInput));
+    const sceneReady = () => window.dispatchEvent(new Event('sk-scene-ready'));
+    const goFlat = () => {
+      setMode('flat');
+      sceneReady();
+    };
 
     const start = (): Promise<Corridor | null> => {
       if (started) return started;
-      unlisten();
       started = import('./sketch/Corridor')
         .then(({ Corridor }) => {
           if (cancelled || !hostRef.current) return null;
@@ -610,62 +635,70 @@ export default function SketchApp() {
                 hoverRef.current = id;
                 setHover(id);
               },
-              onProgress: (p) => setProgress(p),
+              onProgress: (p) => {
+                progressValue.current = p;
+                paintProgress();
+              },
               onOffice: (inside) => setInOffice(inside),
             }, {
               name: CONTENT[langRef.current].cover.top,
               entrance: CONTENT[langRef.current].cover.title,
+              projects: projectNames(langRef.current),
               streetOnly: new URLSearchParams(location.search).has('poster'),
             });
             corridorRef.current = corridor;
             setMode('3d');
-            // the street textures are drawn in a worker: fade once they are all in, or after 5 s anyway
+            // street and interior are drawn, uploaded and warmed up; show it after 8 s anyway
+            let shown = false;
             const show = () => {
               clearTimeout(fadeTimer);
-              if (!cancelled) setReady(true);
+              if (cancelled || shown) return;
+              shown = true;
+              setReady(true);
+              sceneReady();
             };
-            fadeTimer = window.setTimeout(show, 5000);
-            // two more frames' worth of time, so the last drawings are on screen
-            void corridor.streetReady.then(() => window.setTimeout(show, 150));
+            fadeTimer = window.setTimeout(show, 8000);
+            void corridor.ready.then(show, show);
             return corridor;
           } catch {
-            setMode('flat');
+            goFlat();
             return null;
           }
         })
         .catch(() => {
-          if (!cancelled) setMode('flat');
+          if (!cancelled) goFlat();
           return null;
         });
       return started;
     };
     start3d.current = start;
 
-    const params = new URLSearchParams(location.search);
-    if (params.has('poster')) {
-      // capturing the poster itself: start at once and show no chrome
+    // capturing the poster itself: show no chrome
+    if (new URLSearchParams(location.search).has('poster')) {
       document.documentElement.classList.add('sk-poster-shot');
-      void start();
-    } else {
-      events.forEach((e) => window.addEventListener(e, onFirstInput, { passive: true, once: true }));
     }
+    void start();
 
     return () => {
       cancelled = true;
-      unlisten();
       clearTimeout(fadeTimer);
       for (const ref of [pendingOpen, mountTimer, closeTimer, walkTimer]) clear(ref);
       corridorRef.current?.dispose();
       corridorRef.current = null;
     };
-  }, [openRoom]);
+  }, [openRoom, paintProgress]);
 
-  // Cross-fade: once the 3D is in, the poster fades out and leaves the page.
+  // Once the 3D is in, the poster leaves: at once behind the loader, with a short fade if the
+  // loader is already gone (it stopped waiting).
   useEffect(() => {
     const poster = document.getElementById('sk-poster');
     if (!poster) return;
     if (ready || mode === 'flat') {
       if (mode === 'flat') return; // the flat doors keep the street as their backdrop
+      if (!document.documentElement.classList.contains('sk-loaded')) {
+        poster.remove();
+        return;
+      }
       poster.classList.add('is-gone');
       const t = window.setTimeout(() => poster.remove(), 900);
       return () => clearTimeout(t);
@@ -687,7 +720,7 @@ export default function SketchApp() {
     langRef.current = lang;
     document.documentElement.lang = lang;
     document.title = `Edwin Villalta | ${c.cover.title}`;
-    corridorRef.current?.setLabels(doorDefs(lang));
+    corridorRef.current?.setLabels(doorDefs(lang), projectNames(lang));
     corridorRef.current?.setEntranceLabel(c.cover.title);
   }, [lang, c]);
 
@@ -784,14 +817,14 @@ export default function SketchApp() {
             {inOffice ? t.office : hover ? <strong className="sk-hand">{DOOR_LABELS[lang][hover]}</strong> : t.hint}
           </p>
           <div
+            ref={mountProgress}
             className="sk-progress"
             role="progressbar"
             aria-label={t.progress}
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuenow={Math.round(progress * 100)}
           >
-            <span style={{ transform: `scaleX(${Math.max(0, Math.min(1, progress))})` }} />
+            <span />
           </div>
         </>
       )}

@@ -21,6 +21,7 @@ import {
 } from './building';
 import { concreteTexture, flowersTexture, paverTexture, potTexture, shrubsTexture } from './garden';
 import { ceilingTexture, doorFrameTexture, doorLeafTexture, floorTileTexture, runnerTexture } from './interior';
+import { whiteboardTexture } from './meeting';
 import { officePropTexture, terminalTexture } from './office';
 
 /** Every texture the sketch world draws, by name, so the worker and the page can ask for them alike. */
@@ -52,6 +53,7 @@ export const GENERATORS = {
   shrubs: shrubsTexture,
   paver: paverTexture,
   concrete: concreteTexture,
+  whiteboard: whiteboardTexture,
 } as const;
 
 export type GenName = keyof typeof GENERATORS;

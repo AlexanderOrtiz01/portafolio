@@ -72,7 +72,8 @@ export function makeCanvas(w: number, h: number): { c: TexCanvas; ctx: Ctx } {
     c.height = h;
   }
   // The two contexts share every call used here.
-  const ctx = c.getContext('2d') as Ctx | null;
+  // Drawn on the CPU: every drawing is read back once, and reading from the GPU means waiting in its queue.
+  const ctx = c.getContext('2d', { willReadFrequently: true }) as Ctx | null;
   if (!ctx) throw new Error('2D canvas unavailable');
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';

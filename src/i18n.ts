@@ -171,7 +171,7 @@ const es: Content = {
       kicker: 'UGB · INFORMÁTICA EN LA NUBE',
       when: 'OCT. 2026',
       title: 'Kubo',
-      sub: 'PaaS multi-tenant sobre Kubernetes · Proyecto en equipo de tres',
+      sub: 'PaaS multi-tenant sobre Kubernetes',
       body:
         'Plataforma como servicio sobre k3s en la que cada cliente despliega su aplicación desde un panel web, sin YAML, kubectl ni SSH, y ve en tiempo real cuánto consume de su plan.',
       items: [
@@ -473,7 +473,7 @@ const en: Content = {
       kicker: 'UGB · CLOUD COMPUTING',
       when: 'OCT. 2026',
       title: 'Kubo',
-      sub: 'Multi-tenant PaaS on Kubernetes · Team project of three',
+      sub: 'Multi-tenant PaaS on Kubernetes',
       body:
         'A platform as a service on k3s where each client deploys their app from a web panel, with no YAML, kubectl or SSH, and sees in real time how much of their plan they use.',
       items: [
