@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildMeetingRoom } from './meeting';
+import { buildTerrace, type AboutScreen } from './terrace';
 import { PAPER, type SketchKind } from './textures';
 import { TextureFactory } from './texfactory';
 
@@ -22,6 +23,8 @@ export interface CorridorOptions {
   entrance?: string;
   /** Names on the whiteboard of the projects room. */
   projects?: string[];
+  /** What the laptop on the about room's balcony shows from afar. */
+  about?: AboutScreen;
   /** Never build the inside on its own (capturing the poster, which only shows the street). */
   streetOnly?: boolean;
 }
@@ -59,6 +62,13 @@ const BAL_DOOR_Z = 3.2;
 /** How close to the doorway plane the camera gets before it is moved into the other scene. */
 const CROSS = 0.08;
 const BAL_RAIL_Z = -2;
+
+/* the laptop on the about room's balcony: the camera ends in front of it and the page is laid over its
+   display, so these numbers go with the size of .sk-page there (sketch.css) */
+const LAPTOP_EYE = 0.95;
+const LAPTOP_CAM_Z = 0.947;
+/** Screens too narrow or low for that keep the page beside the view. */
+export const LAPTOP_VIEW = '(min-aspect-ratio: 7/5) and (min-height: 480px)';
 const BAL_W = 9;
 
 /** Height of the slate cladding along the foot of the inside walls. */
@@ -146,6 +156,12 @@ export class Corridor {
   private readonly meeting = new THREE.Scene();
   private meetingBoard: THREE.MeshBasicMaterial | null = null;
   private projects: string[];
+  /** The balcony with a laptop on a table behind the about door. */
+  private readonly terrace = new THREE.Scene();
+  private laptopScreen: THREE.MeshBasicMaterial | null = null;
+  private about: AboutScreen;
+  /** The camera sits right in front of the laptop, where it must not sway. */
+  private atLaptop = false;
   /** A door asked for while the camera was still backing out of another room. */
   private nextDoor: RoomId | null = null;
   private active: THREE.Scene = this.scene;
@@ -226,6 +242,7 @@ export class Corridor {
     this.entranceName = opts.name ?? 'Edwin Villalta';
     this.entranceLabel = opts.entrance ?? 'Portfolio';
     this.projects = opts.projects ?? [];
+    this.about = opts.about ?? { name: this.entranceName, role: '', lines: [] };
     this.reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     let renderer: THREE.WebGLRenderer;
@@ -347,11 +364,14 @@ export class Corridor {
 
   /* ------------------------------------------------------------- public API */
 
-  setLabels(doors: DoorDef[], projects = this.projects): void {
+  setLabels(doors: DoorDef[], projects = this.projects, about = this.about): void {
     const label = (list: DoorDef[]) => list.find((d) => d.id === 'projects')?.label ?? '';
     const sameBoard = label(doors) === label(this.doorDefs) && projects.join() === this.projects.join();
     this.doorDefs = doors.slice();
     this.projects = projects;
+    const sameScreen = JSON.stringify(about) === JSON.stringify(this.about);
+    this.about = about;
+    if (this.laptopScreen && !sameScreen) this.swapMap(this.laptopScreen, this.tex('aboutScreen', about));
     if (this.meetingBoard && !sameBoard) this.swapMap(this.meetingBoard, this.tex('whiteboard', label(doors), projects));
     for (const def of doors) {
       const d = this.doors.find((x) => x.def.id === def.id);
@@ -412,6 +432,7 @@ export class Corridor {
     this.scene.traverse(visit);
     this.balcony.traverse(visit);
     this.meeting.traverse(visit);
+    this.terrace.traverse(visit);
     this.office.traverse(visit);
     geos.forEach((g) => g.dispose());
     mats.forEach((m) => m.dispose());
@@ -948,15 +969,18 @@ export class Corridor {
     });
   }
 
-  private buildMeeting(): void {
+  /** The rooms of their own: the projects' meeting room and the about balcony. */
+  private buildRooms(): void {
     const label = this.doorDefs.find((d) => d.id === 'projects')?.label ?? '';
     const kit = { tex: this.tex, basic: this.basic.bind(this), tiled: this.tiled.bind(this) };
     this.meetingBoard = buildMeetingRoom(this.meeting, kit, this.projects, label).board;
+    this.laptopScreen = buildTerrace(this.terrace, kit, this.about).screen;
   }
 
-  /** What a door opens onto: the meeting room for the projects, the balcony for the rest. */
+  /** What a door opens onto. */
   private roomBehind(d: Door): THREE.Scene {
-    return d.def.id === 'projects' ? this.meeting : this.balcony;
+    if (d.def.id === 'projects') return this.meeting;
+    return d.def.id === 'about' ? this.terrace : this.balcony;
   }
 
   /** Move the camera (and the flash glued to it) into `scene`. */
@@ -1157,6 +1181,7 @@ export class Corridor {
       // already on a balcony: fade to white and step back into the corridor first
       const prev = this.current;
       this.mode = 'exiting';
+      this.atLaptop = false;
       const from = this.flashMat.opacity;
       await this.tween(0.35, (k) => this.setFlash(lerp(from, 1, k)));
       if (token !== this.seq || this.disposed) return;
@@ -1228,6 +1253,12 @@ export class Corridor {
     }
     this.camera.position.set(0, EYE, BAL_CAM_Z);
     this.setFlash(0);
+    if (this.active === this.terrace && matchMedia(LAPTOP_VIEW).matches) {
+      // sit down at the laptop
+      await this.tween(1.2, (k) => this.camera.position.set(0, lerp(EYE, LAPTOP_EYE, k), lerp(BAL_CAM_Z, LAPTOP_CAM_Z, k)));
+      if (token !== this.seq || this.disposed) return;
+      this.atLaptop = true;
+    }
     this.mode = 'inside';
     this.cb.onEnter(d.def.id);
   }
@@ -1239,6 +1270,8 @@ export class Corridor {
     const d = this.current;
     const token = ++this.seq;
     this.mode = 'exiting';
+    const back = this.atLaptop ? 1.8 : 1.3;
+    this.atLaptop = false;
 
     // back up to the doorway, still facing the railing, then step into the corridor
     const from = this.camera.position.clone();
@@ -1250,11 +1283,11 @@ export class Corridor {
     const leg2 = Math.abs(crossX);
     const toYaw = -d.side * (Math.PI / 2);
     let crossed = false;
-    await this.tween(1.3, (k) => {
+    await this.tween(back, (k) => {
       const dist = k * (leg1 + leg2);
       if (dist < leg1) {
         const t = dist / leg1;
-        this.camera.position.set(lerp(from.x, 0, t), EYE, lerp(from.z, crossZ, t));
+        this.camera.position.set(lerp(from.x, 0, t), lerp(from.y, EYE, t), lerp(from.z, crossZ, t));
         this.yaw = lerp(fromYaw, 0, Math.min(1, t * 2));
         this.pitch = lerp(fromPitch, 0, Math.min(1, t * 2));
         return;
@@ -1544,11 +1577,11 @@ export class Corridor {
   private async prepareInterior(): Promise<void> {
     if (this.disposed) return;
     this.ensureInterior();
-    await Promise.all([this.drawnIn([this.scene, this.balcony, this.meeting]), ...[...this.balconySigns.values()].map((t) => this.whenUploaded(t))]);
+    await Promise.all([this.drawnIn([this.scene, this.balcony, this.meeting, this.terrace]), ...[...this.balconySigns.values()].map((t) => this.whenUploaded(t))]);
     if (this.disposed) return;
     const r = this.renderer;
     const culled: THREE.Object3D[] = [];
-    for (const sc of [this.scene, this.balcony, this.meeting]) {
+    for (const sc of [this.scene, this.balcony, this.meeting, this.terrace]) {
       sc.traverse((o) => {
         if (!o.frustumCulled) return;
         o.frustumCulled = false;
@@ -1558,7 +1591,7 @@ export class Corridor {
     r.clippingPlanes = this.portalClip;
     for (const target of [this.portalRT, null]) {
       r.setRenderTarget(target);
-      for (const sc of [this.balcony, this.meeting]) r.render(sc, this.camera);
+      for (const sc of [this.balcony, this.meeting, this.terrace]) r.render(sc, this.camera);
     }
     // the street goes last: it is what stays on the canvas
     r.clippingPlanes = this.noClip;
@@ -1574,7 +1607,7 @@ export class Corridor {
     this.doorDefs.forEach((d, i) => this.buildDoor(d, i));
     this.buildDecor();
     this.buildBalcony();
-    this.buildMeeting();
+    this.buildRooms();
     this.doorDefs.forEach((d) => this.balconySign(d.label));
     this.compileQueue.push(
       { scene: this.scene, target: null },
@@ -1582,6 +1615,8 @@ export class Corridor {
       { scene: this.balcony, target: this.portalRT },
       { scene: this.meeting, target: null },
       { scene: this.meeting, target: this.portalRT },
+      { scene: this.terrace, target: null },
+      { scene: this.terrace, target: this.portalRT },
     );
     this.invalidate();
   }
@@ -1649,8 +1684,9 @@ export class Corridor {
 
     if (this.mode === 'inside') {
       // on the balcony: look around a little with the pointer
-      const yawT = this.pointerInside ? -this.ndc.x * 0.12 : 0;
-      const pitchT = this.pointerInside ? this.ndc.y * 0.05 : 0;
+      const sway = this.pointerInside && !this.atLaptop;
+      const yawT = sway ? -this.ndc.x * 0.12 : 0;
+      const pitchT = sway ? this.ndc.y * 0.05 : 0;
       const k = 1 - Math.exp(-dt * 3);
       settle(yawT, this.yaw);
       settle(pitchT, this.pitch);
@@ -1697,7 +1733,7 @@ export class Corridor {
       for (const p of this.pots) p.rotation.y = this.yaw;
       this.renderPortal();
     }
-    this.renderer.clippingPlanes = this.active === this.balcony || this.active === this.meeting ? this.portalClip : this.noClip;
+    this.renderer.clippingPlanes = this.active === this.balcony || this.active === this.meeting || this.active === this.terrace ? this.portalClip : this.noClip;
     this.renderer.render(this.active, this.camera);
     // shaders compile after a render, once the clipping state they depend on is set
     if (this.compileQueue.length && !this.compiling) {
@@ -1768,6 +1804,11 @@ export class Corridor {
   }
 
   private resize(): void {
+    if (this.atLaptop && !matchMedia(LAPTOP_VIEW).matches) {
+      // no longer room for the page on the laptop: stand up, as the page moves aside
+      this.atLaptop = false;
+      this.camera.position.set(0, EYE, BAL_CAM_Z);
+    }
     const w = Math.max(1, this.host.clientWidth);
     const h = Math.max(1, this.host.clientHeight);
     this.renderer.setSize(w, h, false);

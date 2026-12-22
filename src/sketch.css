@@ -1700,3 +1700,74 @@ body {
 .sk-poster-shot .sk-app > :not(.sketch-canvas):not(.sk-grain):not(.sk-defs) {
   display: none !important;
 }
+
+/* --- about: the page is the display of the laptop on the balcony ---------- */
+/* The camera stops where the 0.30 x 0.48 m display fills 71.94% of the view's height (Corridor.ts:
+   LAPTOP_*; same condition as LAPTOP_VIEW there), so the page can sit exactly on it. */
+@media (min-aspect-ratio: 7/5) and (min-height: 480px) {
+  .sk-app[data-mode='3d'][data-room='about'] .sk-room {
+    place-items: center;
+    padding: 0;
+  }
+
+  .sk-app[data-mode='3d'][data-room='about'] .sk-room::before {
+    display: none;
+  }
+
+  .sk-page[data-room='about'] {
+    --bar: clamp(20px, 3.2vh, 32px);
+  }
+
+  .sk-app[data-mode='3d'] .sk-page[data-room='about'] {
+    box-sizing: border-box;
+    width: 115.1vh;
+    height: 71.94vh;
+    max-height: none;
+    padding: clamp(1rem, 3vh, 2rem) clamp(1.5rem, 5vh, 3.5rem);
+    border-top: var(--bar) solid #46525e;
+    border-radius: 0;
+    box-shadow: none;
+    animation: sk-screen-on 0.3s ease-out both;
+  }
+
+  .sk-app[data-mode='3d'] .sk-room[data-closing] .sk-page[data-room='about'] {
+    animation: sk-fade-out 0.2s ease-in both;
+  }
+
+  .sk-app[data-mode='3d'] .sk-page[data-room='about']::before,
+  .sk-app[data-mode='3d'] .sk-page[data-room='about']::after,
+  .sk-app[data-mode='3d'] .sk-page[data-room='about'] .sk-room-tag {
+    display: none;
+  }
+
+  /* the window's three dots, on the bar above the page */
+  .sk-app[data-mode='3d'][data-room='about'] .sk-room::after {
+    content: '';
+    position: absolute;
+    z-index: 1;
+    top: calc(50% - 35.97vh + clamp(20px, 3.2vh, 32px) / 2 - 5px);
+    left: calc(50% - 57.55vh + 16px);
+    width: 46px;
+    height: 10px;
+    background:
+      radial-gradient(circle at 5px 5px, #e2553f 4.5px, transparent 5px),
+      radial-gradient(circle at 23px 5px, #f2b632 4.5px, transparent 5px),
+      radial-gradient(circle at 41px 5px, #5fa35a 4.5px, transparent 5px);
+    pointer-events: none;
+  }
+
+  .sk-app[data-mode='3d'][data-room='about'] .sk-room-head {
+    margin-bottom: 1.2rem;
+  }
+
+  .sk-app[data-mode='3d'][data-room='about'] .sk-room-head h2 {
+    max-width: none;
+    font-size: clamp(1.7rem, 5.4vh, 3.1rem);
+  }
+}
+
+@keyframes sk-screen-on {
+  from {
+    opacity: 0;
+  }
+}

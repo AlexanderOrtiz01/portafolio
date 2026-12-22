@@ -141,7 +141,7 @@ export class TextureFactory {
   }
 
   private async drawHere(name: GenName, args: unknown[]): Promise<Done> {
-    if ((name === 'sign' || (name as string) === 'whiteboard') && typeof document !== 'undefined' && 'fonts' in document) {
+    if ((name === 'sign' || name === 'whiteboard' || name === 'aboutScreen') && typeof document !== 'undefined' && 'fonts' in document) {
       await document.fonts.load('700 64px Caveat').catch(() => undefined);
     }
     return new Promise((resolve) => {

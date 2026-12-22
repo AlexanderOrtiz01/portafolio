@@ -85,6 +85,12 @@ function projectNames(lang: Lang): string[] {
   return CONTENT[lang].cases.filter((k) => k.logo).map((k) => k.name);
 }
 
+/** The short version of the profile, drawn on the laptop until the page itself covers its display. */
+function aboutScreen(lang: Lang) {
+  const { profile, ui } = CONTENT[lang];
+  return { name: 'Edwin Villalta', role: ui.role, lines: profile.facts.map(([, v]) => v) };
+}
+
 function doorDefs(lang: Lang): DoorDef[] {
   return ROOM_ORDER.map((id) => ({ id, label: DOOR_LABELS[lang][id] }));
 }
@@ -630,7 +636,7 @@ export default function SketchApp() {
           if (cancelled || !hostRef.current) return null;
           try {
             const corridor = new Corridor(hostRef.current, doorDefs(langRef.current), {
-              onEnter: (id) => openRoom(id, 450),
+              onEnter: (id) => openRoom(id, id === 'about' ? 120 : 450),
               onHover: (id) => {
                 hoverRef.current = id;
                 setHover(id);
@@ -644,6 +650,7 @@ export default function SketchApp() {
               name: CONTENT[langRef.current].cover.top,
               entrance: CONTENT[langRef.current].cover.title,
               projects: projectNames(langRef.current),
+              about: aboutScreen(langRef.current),
               streetOnly: new URLSearchParams(location.search).has('poster'),
             });
             corridorRef.current = corridor;
@@ -720,7 +727,7 @@ export default function SketchApp() {
     langRef.current = lang;
     document.documentElement.lang = lang;
     document.title = `Edwin Villalta | ${c.cover.title}`;
-    corridorRef.current?.setLabels(doorDefs(lang), projectNames(lang));
+    corridorRef.current?.setLabels(doorDefs(lang), projectNames(lang), aboutScreen(lang));
     corridorRef.current?.setEntranceLabel(c.cover.title);
   }, [lang, c]);
 
