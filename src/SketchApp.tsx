@@ -53,7 +53,7 @@ const UI_TEXT: Record<Lang, {
   es: {
     hint: 'Desplázate para caminar por el pasillo · haz clic en una puerta',
     note: 'Cuarto en desarrollo, en pausa hasta ser aceptado en un puesto laboral',
-    office: 'Haz clic, desplázate hacia atrás o pulsa Esc para volver al pasillo',
+    office: 'Arrastra o usa las flechas para mirar alrededor. Haz clic o pulsa Esc para volver al pasillo',
     doors: 'Puertas',
     close: 'Salir de la sala',
     back: 'Volver a la galería',
@@ -77,7 +77,7 @@ const UI_TEXT: Record<Lang, {
   en: {
     hint: 'Scroll to walk down the hallway · click a door',
     note: 'Room in development, on hold until I land a job',
-    office: 'Click, scroll back or press Esc to return to the hallway',
+    office: 'Drag or use the arrow keys to look around. Click or press Esc to return to the hallway',
     doors: 'Doors',
     close: 'Leave the room',
     back: 'Back to the gallery',

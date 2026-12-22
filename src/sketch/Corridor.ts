@@ -274,6 +274,8 @@ export class Corridor {
   private readonly portalMat: THREE.ShaderMaterial;
   private readonly portalCam = new THREE.PerspectiveCamera();
   private readonly portalClip = [new THREE.Plane(new THREE.Vector3(0, 0, -1), BAL_DOOR_Z - 0.005)];
+  /** Clips nothing, but keeps the number of planes, and with it the shaders, the same. */
+  private readonly openClip = [new THREE.Plane(new THREE.Vector3(0, 0, -1), 1e4)];
   private readonly bufSize = new THREE.Vector2(1, 1);
   private readonly canvas: HTMLCanvasElement;
   private readonly doors: Door[] = [];
@@ -292,6 +294,8 @@ export class Corridor {
   private officeIn = false;
   /** The void behind the end door: it never stops drifting while it can be seen. */
   private voidParts: ReturnType<typeof buildVoid> | null = null;
+  /** Where the visitor has turned to in the void: all the way round, and most of the way up and down. */
+  private readonly gaze = { yaw: 0, pitch: VOID_STOP.pitch };
   private note: string;
   /** Corridor space → void space, through the end door. */
   private readonly toVoid = new THREE.Matrix4();
@@ -322,6 +326,7 @@ export class Corridor {
   private readonly ndc = new THREE.Vector2(0, 0);
   private pointerInside = false;
   private dragging = false;
+  private dragX = 0;
   private dragY = 0;
   private dragDist = 0;
   private downX = 0;
@@ -1534,7 +1539,10 @@ export class Corridor {
     await this.tween(2.9, (k) => this.throughEndDoor(k));
     if (token !== this.seq || this.disposed) return;
     this.throughEndDoor(1);
+    this.gaze.yaw = 0;
+    this.gaze.pitch = VOID_STOP.pitch;
     this.mode = 'inside';
+    this.canvas.style.cursor = 'grab';
     this.cb.onOffice?.(true);
   }
 
@@ -1575,16 +1583,18 @@ export class Corridor {
     const token = ++this.seq;
     this.mode = 'exiting';
     this.cb.onOffice?.(false);
-    // let the look around settle into the way out, then backwards through the door
-    const [yaw, pitch] = [this.yaw, this.pitch - VOID_STOP.pitch];
-    await this.tween(2.2, (k) => {
-      this.throughEndDoor(1 - k);
-      const rest = Math.max(0, 1 - k * 4);
-      if (this.officeIn) {
-        this.yaw = yaw * rest;
-        this.pitch += pitch * rest;
-      }
-    });
+    // turn back to the desk the short way round, then go backwards through the door
+    const yaw = Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw));
+    const pitch = this.pitch;
+    const turn = Math.max(Math.abs(yaw), Math.abs(pitch - VOID_STOP.pitch));
+    if (turn > 0.02) {
+      await this.tween(clamp(turn * 0.45, 0.25, 1.2), (k) => {
+        this.yaw = yaw * (1 - k);
+        this.pitch = lerp(pitch, VOID_STOP.pitch, k);
+      });
+      if (token !== this.seq || this.disposed) return;
+    }
+    await this.tween(2.2, (k) => this.throughEndDoor(1 - k));
     if (token !== this.seq || this.disposed) return;
     this.throughEndDoor(0);
     await this.tween(0.7, (k) => (this.endOpen = 1 - k));
@@ -1868,9 +1878,9 @@ export class Corridor {
       }
       // in a room: look around a little with the pointer
       const sway = this.pointerInside && !this.closeTo;
-      const yawT = sway ? -this.ndc.x * 0.12 : 0;
-      const pitchT = this.officeIn ? VOID_STOP.pitch + (sway ? this.ndc.y * 0.05 : 0) : this.closeTo === 'book' ? BOOK_PITCH : sway ? this.ndc.y * 0.05 : 0;
-      const k = 1 - Math.exp(-dt * 3);
+      const yawT = this.officeIn ? this.gaze.yaw : sway ? -this.ndc.x * 0.12 : 0;
+      const pitchT = this.officeIn ? this.gaze.pitch : this.closeTo === 'book' ? BOOK_PITCH : sway ? this.ndc.y * 0.05 : 0;
+      const k = 1 - Math.exp(-dt * (this.officeIn ? 12 : 3));
       this.settle(yawT, this.yaw);
       this.settle(pitchT, this.pitch);
       this.yaw += (yawT - this.yaw) * k;
@@ -1923,7 +1933,9 @@ export class Corridor {
       for (const p of this.pots) p.rotation.y = this.yaw;
       this.renderPortal();
     }
-    this.renderer.clippingPlanes = this.active !== this.scene ? this.portalClip : this.noClip;
+    // once past the doorway of the void there is something to see behind, too
+    const past = this.officeIn && this.camera.position.z < BAL_DOOR_Z - 0.1;
+    this.renderer.clippingPlanes = past ? this.openClip : this.active !== this.scene ? this.portalClip : this.noClip;
     this.renderer.render(this.active, this.camera);
   };
 
@@ -2029,6 +2041,13 @@ export class Corridor {
     this.targetZ = clamp(this.targetZ + dz, this.zMin, this.zMax);
   }
 
+  /** Turn the visitor's head in the void. */
+  private look(yaw: number, pitch: number): void {
+    this.gaze.yaw += yaw;
+    this.gaze.pitch = clamp(this.gaze.pitch + pitch, -1.35, 1.35);
+    this.invalidate();
+  }
+
   private setNdc(e: PointerEvent): void {
     const r = this.canvas.getBoundingClientRect();
     this.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -2047,6 +2066,7 @@ export class Corridor {
     this.pointerInside = true;
     this.setNdc(e);
     this.dragging = true;
+    this.dragX = e.clientX;
     this.dragY = e.clientY;
     this.downX = e.clientX;
     this.downY = e.clientY;
@@ -2063,10 +2083,17 @@ export class Corridor {
     this.pointerMoved = true;
     if (e.pointerType === 'mouse' || !this.dragging) this.setNdc(e);
     if (!this.dragging) return;
+    const dx = e.clientX - this.dragX;
     const dy = e.clientY - this.dragY;
+    this.dragX = e.clientX;
     this.dragY = e.clientY;
     this.dragDist = Math.max(this.dragDist, Math.hypot(e.clientX - this.downX, e.clientY - this.downY));
     if (this.mode === 'idle' && this.dragDist > 6) this.move(dy * 0.015);
+    if (this.mode === 'inside' && this.officeIn) {
+      // the void follows the finger: a drag across a wide window turns about half way round
+      const k = 3.2 / Math.max(600, this.canvas.clientWidth);
+      this.look(dx * k, dy * k);
+    }
   };
 
   private onUp = (e: PointerEvent): void => {
@@ -2108,9 +2135,17 @@ export class Corridor {
   private onKey = (e: KeyboardEvent): void => {
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Enter' || /^[wsWS]$/.test(e.key)) this.ensureInterior();
     if (e.key === 'Escape' && this.mode === 'inside' && this.officeIn) return void this.leave();
-    if (this.mode !== 'idle' || e.defaultPrevented) return;
+    const inVoid = this.mode === 'inside' && this.officeIn;
+    if ((this.mode !== 'idle' && !inVoid) || e.defaultPrevented) return;
     const el = e.target as HTMLElement | null;
     if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+    if (inVoid) {
+      const turn = { ArrowLeft: [0.3, 0], ArrowRight: [-0.3, 0], ArrowUp: [0, 0.2], ArrowDown: [0, -0.2] }[e.key];
+      if (!turn) return;
+      this.look(turn[0], turn[1]);
+      e.preventDefault();
+      return;
+    }
     if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
       this.move(-2);
       e.preventDefault();

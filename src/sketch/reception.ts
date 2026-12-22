@@ -152,8 +152,6 @@ const WAIN = 1;
 const BOOK = { w: 0.6, h: 0.4, y: 1.18, z: -0.6, tilt: (35 * Math.PI) / 180 };
 /** The counter: its top's height, and its body along z. */
 const DESK = { w: 2.4, top: 0.98, back: -1.12, front: -0.44 };
-/** The window in the right-hand wall; a and b along z. */
-const WIN = { a: -1.75, b: 0.25, y0: 1.1, y1: 2.5 };
 
 const PENCIL = 0x2a2826;
 const GREEN = 0x6fa866;
@@ -279,25 +277,22 @@ export function* buildReception(scene: THREE.Scene, kit: MeetingKit, info: BookI
   ceil.rotation.x = PI / 2;
   add(ceil, 0, RH, cz);
 
-  // walls: plain ones, and two in one piece with an opening; ShapeGeometry's uvs are metres
+  // walls: other rooms lie behind both side ones, so neither has a window; the front one is pierced by the door
   const stucco = kit.tex('stucco');
   const PLASTER = 0xfffdf8;
-  const left = kit.tiled(stucco, d, RH, RH, RH, { color: PLASTER });
-  left.rotation.y = PI / 2;
-  add(left, -HALF, RH / 2, cz);
-  const pierced = (a: number, b: number, hole: [number, number, number, number]) => {
-    const rect = (x0: number, x1: number, y0: number, y1: number) => [new THREE.Vector2(x0, y0), new THREE.Vector2(x1, y0), new THREE.Vector2(x1, y1), new THREE.Vector2(x0, y1)];
-    const shape = new THREE.Shape(rect(a, b, 0, RH));
-    shape.holes.push(new THREE.Path(rect(...hole).reverse()));
-    const wall = kit.tiled(stucco, 1, 1, RH, RH, { color: PLASTER });
-    wall.geometry.dispose();
-    wall.geometry = new THREE.ShapeGeometry(shape);
-    return wall;
-  };
-  add(pierced(-HALF, HALF, [-DOOR_W / 2, DOOR_W / 2, 0.001, DOOR_H]), 0, 0, Z1);
-  const right = pierced(Z0, Z1, [WIN.a, WIN.b, WIN.y0, WIN.y1]);
-  right.rotation.y = -PI / 2;
-  add(right, HALF, 0, 0);
+  for (const sx of [-1, 1]) {
+    const side = kit.tiled(stucco, d, RH, RH, RH, { color: PLASTER });
+    side.rotation.y = (-sx * PI) / 2;
+    add(side, sx * HALF, RH / 2, cz);
+  }
+  const rect = (x0: number, x1: number, y0: number, y1: number) => [new THREE.Vector2(x0, y0), new THREE.Vector2(x1, y0), new THREE.Vector2(x1, y1), new THREE.Vector2(x0, y1)];
+  const shape = new THREE.Shape(rect(-HALF, HALF, 0, RH));
+  shape.holes.push(new THREE.Path(rect(-DOOR_W / 2, DOOR_W / 2, 0.001, DOOR_H).reverse()));
+  const front = kit.tiled(stucco, 1, 1, RH, RH, { color: PLASTER });
+  front.geometry.dispose();
+  // its uvs are metres
+  front.geometry = new THREE.ShapeGeometry(shape);
+  add(front, 0, 0, Z1);
   // the wall behind the counter is the accent: soft green plaster
   add(kit.tiled(stucco, w, RH, RH, RH, { color: 0xa9c9a0 }), 0, RH / 2, Z0);
 
@@ -457,22 +452,50 @@ export function* buildReception(scene: THREE.Scene, kit: MeetingKit, info: BookI
   add(art, -HALF + 0.02, 1.8, SZ);
 
   yield;
-  // an armchair under the window, and the city behind the glass
+  // an armchair, and over it a round mirror
   sofa(s, place(HALF - 0.05, 0, -0.75, -PI / 2), 0.98, 1);
   shadow(2.5, -0.75, 0.52, 0.56);
   yield;
-  const sky = new THREE.Mesh(new THREE.PlaneGeometry(44, 18), new THREE.MeshBasicMaterial({ color: 0xd9e8f0 }));
-  sky.rotation.y = -PI / 2;
-  add(sky, 12.5, 3, -8);
-  const city = kit.tiled(kit.tex('skyline', 89, 1), 24, 6, 24, 6, { transparent: true, alphaTest: 0.02 });
-  city.rotation.y = -PI / 2;
-  add(city, 12, 2.2, -8);
-  const wl = WIN.b - WIN.a;
-  const wz = (WIN.a + WIN.b) / 2;
-  const fx = HALF - 0.02;
-  for (const y of [WIN.y0, WIN.y1]) s.box(0.1, 0.07, wl + 0.12, fx, y, wz, 0x4a525c);
-  for (let i = 0; i <= 2; i++) s.box(0.09, WIN.y1 - WIN.y0, 0.06, fx, (WIN.y0 + WIN.y1) / 2, WIN.a + (wl * i) / 2, 0x4a525c);
-  s.box(0.18, 0.04, wl + 0.24, HALF - 0.08, WIN.y0 - 0.05, wz, RAIL);
+  // on the wall: x runs along it towards the door, y up and z into the room
+  const onWall = (y: number, z: number) => place(HALF, y, z, -PI / 2);
+  const mirror = onWall(1.8, -0.75);
+  const disc = mirror.clone().multiply(place(0, 0, 0, 0, PI / 2));
+  s.rod(0.45, 0.045, 0, 0.0225, 0, WOODEN, disc, true, 36);
+  s.add(new THREE.CylinderGeometry(0.375, 0.375, 0.006, 36), disc.clone().multiply(place(0, 0.049, 0)), 0xd3e2e6, true, true);
+  // pale strokes of reflected light, each with a pencil line beside it
+  for (const [x, y, l, t] of [[-0.13, 0.08, 0.4, 0.05], [-0.04, 0.05, 0.5, 0.018], [0.17, -0.12, 0.26, 0.032]]) {
+    const m = mirror.clone().multiply(place(x, y, 0.056)).multiply(new THREE.Matrix4().makeRotationZ(-0.7));
+    s.box(t, l, 0.002, 0, 0, 0, 0xf4fafa, m, false, true);
+    s.line(m, t / 2 + 0.012, -l * 0.42, 0.002, t / 2 + 0.012, l * 0.36, 0.002);
+  }
+
+  // a warm wall lamp between the mirror and the coats
+  const lamp = onWall(1.78, 0.12);
+  s.box(0.09, 0.16, 0.02, 0, 0, 0.01, BRASS, lamp);
+  s.box(0.018, 0.018, 0.13, 0, 0, 0.085, BRASS, lamp, false);
+  s.rod(0.01, 0.12, 0, 0.055, 0.15, BRASS, lamp, false, 8);
+  s.add(new THREE.CylinderGeometry(0.07, 0.125, 0.19, 18, 1, true), lamp.clone().multiply(place(0, 0.17, 0.15)), GLOW, true, true);
+
+  // the coat rail: a straw hat, a striped scarf and an umbrella hung by its crook
+  const rail = onWall(1.86, 1.22);
+  s.box(1.16, 0.1, 0.025, 0, 0, 0.0125, WOODEN, rail);
+  for (let i = 0; i < 5; i++) s.rod(0.013, 0.1, (i - 2) * 0.25, 0.075, 0, BRASS, rail.clone().multiply(place(0, 0, 0, 0, PI / 2)), true, 8);
+  const hat = rail.clone().multiply(place(-0.42, -0.05, 0.05, 0, PI / 2 - 0.16));
+  s.rod(0.17, 0.012, 0, 0, 0, 0xe9cf8c, hat, true, 24);
+  s.rod(0.1, 0.03, 0, 0.02, 0, 0xd4473b, hat, true, 20);
+  s.add(new THREE.CylinderGeometry(0.085, 0.1, 0.07, 20), hat.clone().multiply(place(0, 0.07, 0)), 0xe9cf8c);
+  s.box(0.13, 0.03, 0.09, 0, 0.022, 0.075, 0x4f9a94, rail);
+  for (const [x, z, rows] of [[-0.035, 0.05, 6], [0.03, 0.1, 8]]) {
+    for (let i = 0; i < rows; i++) s.box(0.12, 0.085, 0.022, x, -0.035 - i * 0.085, z, i % 2 ? PALE : 0x4f9a94, rail);
+    const end = 0.0075 - rows * 0.085;
+    for (let i = 0; i < 7; i++) s.line(rail, x - 0.054 + i * 0.018, end, z, x - 0.057 + i * 0.019, end - 0.045, z);
+  }
+  const brolly = rail.clone().multiply(place(0.5, 0, 0.085));
+  s.add(new THREE.TorusGeometry(0.04, 0.011, 6, 12, PI), brolly.clone().multiply(place(0.04, -0.026, 0)), 0x8a5a34, false);
+  s.rod(0.011, 0.16, 0.08, -0.106, 0, 0x8a5a34, brolly, false, 8);
+  s.add(new THREE.CylinderGeometry(0.022, 0.05, 0.1, 8), brolly.clone().multiply(place(0.08, -0.23, 0)), 0x3f72b8);
+  s.add(new THREE.CylinderGeometry(0.05, 0.012, 0.46, 8), brolly.clone().multiply(place(0.08, -0.51, 0)), 0x3f72b8);
+  s.rod(0.007, 0.06, 0.08, -0.77, 0, DARK, brolly, false, 6);
 
   yield;
   shadow(2.5, -2.05, 0.26, 0.2);

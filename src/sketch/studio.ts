@@ -135,8 +135,6 @@ const DOOR_H = 2.25;
 const WAIN = 1;
 /** The TV's lit area; the camera stops in front of it. */
 const TV = { w: 2.4, h: 1.35, y: 1.6, z: -2.9, bezel: 0.03 };
-/** The window in the right-hand wall; a and b along z. */
-const WIN = { a: -2.35, b: 0.25, y0: 1.15, y1: 2.6 };
 
 const PENCIL = 0x2a2826;
 const TEAL = 0x3e9a95;
@@ -261,12 +259,15 @@ export function* buildStudio(scene: THREE.Scene, kit: MeetingKit, slide: SlideIn
   ceil.rotation.x = PI / 2;
   add(ceil, 0, RH, cz);
 
-  // walls: plain ones, and two in one piece with an opening; ShapeGeometry's uvs are metres
+  // walls: plain ones, and the door's in one piece with its opening; ShapeGeometry's uvs are metres
   const stucco = kit.tex('stucco');
   const PLASTER = 0xfffdf8;
-  const left = kit.tiled(stucco, d, RH, RH, RH, { color: PLASTER });
-  left.rotation.y = PI / 2;
-  add(left, -HALF, RH / 2, cz);
+  // no windows at the sides: there are other rooms behind them
+  for (const sx of [-1, 1]) {
+    const side = kit.tiled(stucco, d, RH, RH, RH, { color: PLASTER });
+    side.rotation.y = (-sx * PI) / 2;
+    add(side, sx * HALF, RH / 2, cz);
+  }
   const pierced = (a: number, b: number, hole: [number, number, number, number]) => {
     const rect = (x0: number, x1: number, y0: number, y1: number) => [new THREE.Vector2(x0, y0), new THREE.Vector2(x1, y0), new THREE.Vector2(x1, y1), new THREE.Vector2(x0, y1)];
     const shape = new THREE.Shape(rect(a, b, 0, RH));
@@ -277,9 +278,6 @@ export function* buildStudio(scene: THREE.Scene, kit: MeetingKit, slide: SlideIn
     return wall;
   };
   add(pierced(-HALF, HALF, [-DOOR_W / 2, DOOR_W / 2, 0.001, DOOR_H]), 0, 0, Z1);
-  const right = pierced(Z0, Z1, [WIN.a, WIN.b, WIN.y0, WIN.y1]);
-  right.rotation.y = -PI / 2;
-  add(right, HALF, 0, 0);
   // the far wall is the accent: teal plaster
   add(kit.tiled(stucco, w, RH, RH, RH, { color: 0x86bdb8 }), 0, RH / 2, Z0);
 
@@ -327,19 +325,54 @@ export function* buildStudio(scene: THREE.Scene, kit: MeetingKit, slide: SlideIn
   }
 
   yield;
-  // the window and the city behind it
-  const sky = new THREE.Mesh(new THREE.PlaneGeometry(44, 18), new THREE.MeshBasicMaterial({ color: 0xd9e8f0 }));
-  sky.rotation.y = -PI / 2;
-  add(sky, 12.5, 3, -8);
-  const city = kit.tiled(kit.tex('skyline', 89, 1), 24, 6, 24, 6, { transparent: true, alphaTest: 0.02 });
-  city.rotation.y = -PI / 2;
-  add(city, 12, 2.2, -8);
-  const wl = WIN.b - WIN.a;
-  const wz = (WIN.a + WIN.b) / 2;
-  const fx = HALF - 0.02;
-  for (const y of [WIN.y0, WIN.y1]) s.box(0.1, 0.07, wl + 0.12, fx, y, wz, 0x4a525c);
-  for (let i = 0; i <= 3; i++) s.box(0.09, WIN.y1 - WIN.y0, 0.06, fx, (WIN.y0 + WIN.y1) / 2, WIN.a + (wl * i) / 3, 0x4a525c);
-  s.box(0.18, 0.04, wl + 0.24, HALF - 0.08, WIN.y0 - 0.05, wz, RAIL);
+  // the right wall, in its own frame: x runs along z, z comes out into the room
+  const wall = place(HALF, 0, 0, -PI / 2);
+  const on = (x: number, y: number, out: number, tilt = 0) => wall.clone().multiply(place(x, y, out)).multiply(new THREE.Matrix4().makeRotationZ(tilt));
+
+  // a planning board: columns of cards, some joined by a thread
+  const pb = { x: -0.72, y: 1.9, w: 2.3, h: 1.24 };
+  s.box(pb.w + 0.1, pb.h + 0.1, 0.03, pb.x, pb.y, 0.016, WOODEN, wall);
+  s.box(pb.w, pb.h, 0.012, pb.x, pb.y, 0.034, 0xe6d3ae, wall);
+  const TINTS = [0xf6d873, 0x9fd0cb, 0xf3b79a, 0xbfd98f, 0xc9b8e2, 0xa9cce6];
+  const pins: [number, number][] = [];
+  [3, 2, 3, 1, 2].forEach((n, i) => {
+    const x = pb.x - 0.88 + i * 0.44;
+    s.box(0.34, 0.07, 0.006, x, pb.y + 0.51, 0.043, i % 2 ? SLATE : TEAL, wall);
+    for (let j = 0; j < n; j++) {
+      const m = on(x + ((i + j) % 2 ? 0.015 : -0.015), pb.y + 0.28 - j * 0.33, 0.043, (((i * 3 + j * 5) % 5) - 2) * 0.03);
+      s.box(0.29, 0.25, 0.005, 0, 0, 0, TINTS[(i * 2 + j) % TINTS.length], m);
+      for (let k = 0; k < 3; k++) s.line(m, -0.1, 0.045 - k * 0.05, 0.005, 0.1 - ((i + j + k) % 3) * 0.045, 0.045 - k * 0.05, 0.005);
+      s.box(0.026, 0.026, 0.02, 0, 0.095, 0.012, (i + j) % 2 ? 0xd4473b : 0x3f72b8, m);
+      if (j === n - 1) pins.push([x, pb.y + 0.375 - j * 0.33]);
+    }
+  });
+  pins.slice(1).forEach(([x, y], i) => s.line(wall, pins[i][0], pins[i][1], 0.068, x, y, 0.068));
+
+  // felt panels that soften the sound, rising and falling like a wave
+  const felt = (x: number, y: number, h: number, col: number) => {
+    const m = on(x, y, 0.002);
+    s.slab(0.36, h, 0.045, 0.09, m, col);
+    s.line(m, -0.09, -h / 2 + 0.1, 0.048, -0.09, h / 2 - 0.1, 0.048, 0.09, -h / 2 + 0.1, 0.048, 0.09, h / 2 - 0.1, 0.048);
+  };
+  felt(-2.42, 1.9, 1.24, 0x86bdb8);
+  [0.78, 1.02, 0.86, 0.6, 0.78].forEach((h, i) => felt(0.98 + i * 0.42, 2.24, h, [TEAL, 0xf0c98a, 0x86bdb8, 0xe9a583, SLATE][i]));
+
+  // a shelf under them, with books and a little plant
+  const sh = { x: 1.82, y: 1.4, w: 1.9 };
+  s.box(sh.w, 0.04, 0.24, sh.x, sh.y, 0.12, WOODEN, wall);
+  for (const k of [-1, 1]) s.box(0.04, 0.14, 0.18, sh.x + k * 0.7, sh.y - 0.09, 0.09, SLATE, wall);
+  const st = sh.y + 0.02;
+  [[0.05, 0.28, TEAL], [0.04, 0.24, 0xf2c33c], [0.06, 0.26, 0xf3efe5], [0.045, 0.3, 0xd4473b], [0.05, 0.23, 0x3f72b8], [0.04, 0.27, 0xa98fd0]].reduce((x, [bw, bh, col]) => {
+    s.box(bw, bh, 0.17, x + bw / 2, st + bh / 2, 0.11, col, wall);
+    return x + bw + 0.003;
+  }, 1.02);
+  s.box(0.28, 0.04, 0.18, 1.72, st + 0.02, 0.11, 0x4f9a4a, wall);
+  s.box(0.24, 0.035, 0.16, 1.71, st + 0.0575, 0.11, 0xf3efe5, wall);
+  s.rod(0.065, 0.11, 2.42, st + 0.055, 0.12, 0xe08a5f, wall);
+  for (let i = 0; i < 9; i++) {
+    const leaf = on(2.42, st + 0.1, 0.12).multiply(place(0, 0, 0, i * 2.4, i ? 0.35 + (i % 3) * 0.2 : 0)).multiply(place(0, 0.11, 0));
+    s.add(new THREE.ConeGeometry(0.026, 0.22, 4), leaf, i % 2 ? 0x4f9a4a : 0x76b35c);
+  }
 
   // drawings on the left wall
   (['code', 'laptop'] as const).forEach((k, i) => {

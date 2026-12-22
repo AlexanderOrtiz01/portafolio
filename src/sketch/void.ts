@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { buildHost, HOST_AT } from './host';
 import type { MeetingKit } from './meeting';
+import { Batch, place } from './solids';
 import { PAL, hatch, makeCanvas, paper, pencilLine, rgbStr, seeded, toTexture, type Ctx } from './textures';
 
 const HAND = 'Caveat, "Segoe Print", cursive';
@@ -214,7 +216,7 @@ export function codeScreenTexture(kind: 'wide' | 'tall', seed = 479): THREE.Canv
   return toTexture(c);
 }
 
-/* ------------------------------------------------------------------ solids */
+/* ------------------------------------------------------------------ the desk's parts */
 
 const { PI } = Math;
 const PENCIL = 0x2a2826;
@@ -224,126 +226,6 @@ const SLATE = 0x565e69;
 const CHROME = 0xc9ced2;
 const OAK = 0xd99a5b;
 const PALE = 0xfffdf5;
-
-const place = (x: number, y: number, z: number, ry = 0, rx = 0, rz = 0) =>
-  new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')).setPosition(x, y, z);
-
-const shade = (x: number, y: number, z: number) => 0.8 + 0.2 * y + 0.09 * z - 0.07 * x;
-
-/** A box's faces: four corners (bits: x, y, z) and the way it looks. */
-const FACES = [
-  [1, 3, 7, 5, 1, 0, 0],
-  [0, 4, 6, 2, -1, 0, 0],
-  [2, 6, 7, 3, 0, 1, 0],
-  [0, 1, 5, 4, 0, -1, 0],
-  [4, 5, 7, 6, 0, 0, 1],
-  [0, 2, 3, 1, 0, 0, -1],
-];
-
-/** Coloured solids and pencil lines gathered into one mesh and one line set. */
-class Batch {
-  private readonly pos: number[] = [];
-  private readonly col: number[] = [];
-  private readonly lines: number[] = [];
-
-  line(m: THREE.Matrix4, ...p: number[]): void {
-    const v = new THREE.Vector3();
-    for (let i = 0; i < p.length; i += 3) {
-      v.set(p[i], p[i + 1], p[i + 2]).applyMatrix4(m);
-      this.lines.push(v.x, v.y, v.z);
-    }
-  }
-
-  add(geo: THREE.BufferGeometry, m: THREE.Matrix4, color: number, lit = false): void {
-    const c = new THREE.Color(color);
-    const g = geo.index ? geo.toNonIndexed() : geo.clone();
-    g.applyMatrix4(m);
-    g.computeVertexNormals();
-    const p = g.getAttribute('position');
-    const n = g.getAttribute('normal');
-    for (let i = 0; i < p.count; i++) {
-      const s = lit ? 1 : shade(n.getX(i), n.getY(i), n.getZ(i));
-      this.pos.push(p.getX(i), p.getY(i), p.getZ(i));
-      this.col.push(c.r * s, c.g * s, c.b * s);
-    }
-    g.dispose();
-    geo.dispose();
-  }
-
-  box(w: number, h: number, d: number, m: THREE.Matrix4, color: number, edges = true, lit = false): void {
-    // by hand rather than through a geometry each: there are a great many of them
-    const at = (i: number) => new THREE.Vector3(i & 1 ? w / 2 : -w / 2, i & 2 ? h / 2 : -h / 2, i & 4 ? d / 2 : -d / 2).applyMatrix4(m);
-    const p = [0, 1, 2, 3, 4, 5, 6, 7].map(at);
-    const c = new THREE.Color(color);
-    const n = new THREE.Vector3();
-    for (const [i, j, k, l, x, y, z] of FACES) {
-      n.set(x, y, z).transformDirection(m);
-      const f = lit ? 1 : shade(n.x, n.y, n.z);
-      for (const q of [i, j, k, i, k, l]) {
-        this.pos.push(p[q].x, p[q].y, p[q].z);
-        this.col.push(c.r * f, c.g * f, c.b * f);
-      }
-    }
-    if (edges) for (let a = 0; a < 8; a++) for (const o of [1, 2, 4]) if (!(a & o)) this.lines.push(p[a].x, p[a].y, p[a].z, p[a | o].x, p[a | o].y, p[a | o].z);
-  }
-
-  rod(r: number, h: number, m: THREE.Matrix4, color: number, edges = true, sides = 14): void {
-    this.add(new THREE.CylinderGeometry(r, r, h, sides), m, color);
-    if (!edges) return;
-    for (let i = 0; i < sides; i++) {
-      const [a, b] = [(i / sides) * PI * 2, ((i + 1) / sides) * PI * 2];
-      const [x, z, u, v] = [Math.sin(a) * r, Math.cos(a) * r, Math.sin(b) * r, Math.cos(b) * r];
-      this.line(m, x, h / 2, z, u, h / 2, v, x, -h / 2, z, u, -h / 2, v);
-      if (sides < 9) this.line(m, x, h / 2, z, x, -h / 2, z);
-    }
-  }
-
-  /** A round bar between two points. */
-  bar(r: number, a: [number, number, number], b: [number, number, number], color: number, base?: THREE.Matrix4): void {
-    const p = new THREE.Vector3(...a);
-    const d = new THREE.Vector3(...b).sub(p);
-    const len = d.length();
-    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
-    const m = new THREE.Matrix4().makeRotationFromQuaternion(q).setPosition(p.addScaledVector(d, 0.5));
-    if (base) m.premultiply(base);
-    this.rod(r, len, m, color, true, 10);
-  }
-
-  /** A slab with rounded corners in its xy plane, `t` thick along z. */
-  slab(w: number, h: number, t: number, r: number, m: THREE.Matrix4, color: number): void {
-    const ring: [number, number][] = [];
-    [[1, 1], [-1, 1], [-1, -1], [1, -1]].forEach(([sx, sy], q) => {
-      for (let i = 0; i < 5; i++) {
-        const a = ((q + i / 4) * PI) / 2;
-        ring.push([sx * (w / 2 - r) + Math.cos(a) * r, sy * (h / 2 - r) + Math.sin(a) * r]);
-      }
-    });
-    const n = ring.length;
-    const pos: number[] = [];
-    for (let i = 0; i < n; i++) {
-      const [x, y] = ring[i];
-      const [u, v] = ring[(i + 1) % n];
-      pos.push(x, y, 0, u, v, 0, u, v, t, x, y, 0, u, v, t, x, y, t);
-      if (i > 0 && i < n - 1) pos.push(...ring[0], t, x, y, t, u, v, t, ...ring[0], 0, u, v, 0, x, y, 0);
-      this.line(m, x, y, 0, u, v, 0, x, y, t, u, v, t);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    this.add(g, m, color);
-  }
-
-  addTo(parent: THREE.Object3D, solid: THREE.Material, pencil: THREE.Material): void {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    parent.add(new THREE.Mesh(g, solid));
-    const l = new THREE.BufferGeometry();
-    l.setAttribute('position', new THREE.Float32BufferAttribute(this.lines, 3));
-    const lines = new THREE.LineSegments(l, pencil);
-    lines.renderOrder = 2;
-    parent.add(lines);
-  }
-}
 
 /** Bends a flat screen's geometry so its sides come towards whoever looks at it. */
 function bend(g: THREE.BufferGeometry, k: number): THREE.BufferGeometry {
@@ -384,17 +266,21 @@ function chair(s: Batch, base: THREE.Matrix4): void {
 
 /* ------------------------------------------------------------------ the void */
 
-/** Where the light at the end glows from, seen from the desk. */
+/** The air's colour in a direction: a light ahead, a softer and warmer one behind, brighter above than below. */
 const HAZE = /* glsl */ `
   uniform vec3 uCore;
   uniform vec3 uPale;
   uniform vec3 uMid;
   uniform vec3 uDeep;
+  uniform vec3 uBack;
   vec3 haze(vec3 d) {
     float a = acos(clamp(dot(d, vec3(0.0, 0.035, -0.9994)), -1.0, 1.0));
     vec3 c = mix(uCore, uPale, smoothstep(0.0, 0.42, a));
     c = mix(c, uMid, smoothstep(0.3, 0.85, a));
-    return mix(c, uDeep, smoothstep(0.75, 1.7, a));
+    c = mix(c, uDeep, smoothstep(0.75, 1.7, a));
+    float k = max(0.0, dot(d, vec3(0.35, 0.22, 0.91)));
+    c = mix(c, uBack, 0.75 * k * k * k);
+    return mix(c, uPale, 0.3 * smoothstep(0.1, 1.0, d.y));
   }`;
 
 const SKY_VERTEX = /* glsl */ `
@@ -418,53 +304,58 @@ const SKY_FRAGMENT = /* glsl */ `
     #include <colorspace_fragment>
   }`;
 
-const SLAB_VERTEX = /* glsl */ `
+const SHEET_VERTEX = /* glsl */ `
   #include <clipping_planes_pars_vertex>
+  ${HAZE}
   uniform float uTime;
   attribute vec3 aCentre;
   attribute vec3 aSize;
   attribute vec3 aDrift;
-  /** speed, phase, tone, strength */
-  attribute vec4 aLife;
+  attribute vec4 aTurn;
+  /** colour, and how much it curls */
+  attribute vec4 aPaint;
+  /** speed, phase, strength */
+  attribute vec3 aLife;
   varying vec2 vUv;
-  varying vec3 vRay;
-  varying float vTone;
-  varying float vAlpha;
+  varying vec3 vFill;
+  varying vec3 vEdge;
+  vec3 turned(vec3 p) {
+    return p + 2.0 * cross(aTurn.xyz, cross(aTurn.xyz, p) + aTurn.w * p);
+  }
   void main() {
     vUv = uv;
     float t = uTime * aLife.x + aLife.y;
     vec3 p = position * aSize;
-    float turn = 0.05 * sin(t * 0.7 + aLife.y);
-    float cs = cos(turn);
-    float sn = sin(turn);
-    p.xz = mat2(cs, sn, -sn, cs) * p.xz;
-    p += aCentre + aDrift * vec3(sin(t), sin(t * 0.83 + 1.7), sin(t * 0.71 + 4.1));
-    vRay = p - cameraPosition;
-    float d = length(vRay);
-    vTone = aLife.z + 0.22 * normal.y - 0.12 * abs(normal.x);
-    vAlpha = aLife.w * smoothstep(1.6, 4.5, d) * exp(-d * 0.032);
+    p.z += 4.0 * aPaint.w * aSize.x * position.x * position.x;
+    vec3 n = normalize(normal - vec3(8.0 * aPaint.w * position.x * normal.z, 0.0, 0.0));
+    float rock = 0.07 * sin(t * 0.7 + aLife.y);
+    mat2 r = mat2(cos(rock), sin(rock), -sin(rock), cos(rock));
+    p.yz = r * p.yz;
+    n.yz = r * n.yz;
+    p = turned(p) + aCentre + aDrift * vec3(sin(t), sin(t * 0.83 + 1.7), sin(t * 0.71 + 4.1));
+    n = turned(n);
+    vec3 ray = p - cameraPosition;
+    float d = length(ray);
+    // the sheets are opaque: what melts them into the distance is taking on the colour of the sky behind
+    vec3 air = haze(ray / d);
+    float near = aLife.z * exp(-d * 0.028);
+    vec3 paint = aPaint.rgb * (0.9 + 0.2 * n.y - 0.08 * n.x) * mix(vec3(1.0), air, 0.12);
+    vFill = mix(air, paint, near);
+    vEdge = mix(air, mix(paint, vec3(0.09, 0.07, 0.24), 0.6), near);
     vec4 mvPosition = viewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mvPosition;
     #include <clipping_planes_vertex>
   }`;
 
-const SLAB_FRAGMENT = /* glsl */ `
+const SHEET_FRAGMENT = /* glsl */ `
   #include <clipping_planes_pars_fragment>
-  ${HAZE}
-  uniform vec3 uShade;
   varying vec2 vUv;
-  varying vec3 vRay;
-  varying float vTone;
-  varying float vAlpha;
+  varying vec3 vFill;
+  varying vec3 vEdge;
   void main() {
     #include <clipping_planes_fragment>
-    vec3 air = haze(normalize(vRay));
-    // darker plates lean to blue violet, pale ones to the light
-    vec3 c = vTone < 0.5 ? mix(air * uShade, air, vTone * 1.2) : mix(air, uCore, (vTone - 0.5) * 1.1);
     vec2 e = min(vUv, 1.0 - vUv) / max(fwidth(vUv), vec2(1e-5));
-    float rim = 1.0 - smoothstep(0.4, 1.8, min(e.x, e.y));
-    c = mix(c, air * uShade, rim * 0.28);
-    gl_FragColor = vec4(c, vAlpha * (1.0 + rim * 0.2));
+    gl_FragColor = vec4(mix(vEdge, vFill, smoothstep(0.4, 1.8, min(e.x, e.y))), 1.0);
     #include <colorspace_fragment>
   }`;
 
@@ -500,53 +391,78 @@ const SPARK_FRAGMENT = /* glsl */ `
     #include <colorspace_fragment>
   }`;
 
-const SLABS = 400;
-const SPARKS = 34;
+const SHEETS = 240;
+const SPARKS = 48;
 
-/** The plates: most of them a tunnel towards the light, the rest all round for when the visitor turns. */
-function slabGeometry(): THREE.InstancedBufferGeometry {
+/** Where the visitor ends up, looking down at the desk. */
+export const VOID_STOP = { x: 0, y: 1.7, z: 0.9, pitch: (-21 * PI) / 180 };
+const EYES = new THREE.Vector3(VOID_STOP.x, VOID_STOP.y, VOID_STOP.z);
+
+const PAPERS = ['#efeafb', '#d9d0f4', '#c3b7ee', '#a99be2', '#8a7dd0', '#d8bfe8', '#e9d3ee'].map((c) => new THREE.Color(c));
+const WARM = ['#fbf0d8', '#f6dfb8', '#f3cdb9'].map((c) => new THREE.Color(c));
+
+/** The `i`th of `n` directions spread evenly over the part of the sphere where -z runs from `lo` to `hi`. */
+function direction(out: THREE.Vector3, i: number, n: number, lo: number, hi: number, turn: number): THREE.Vector3 {
+  const ahead = lo + ((hi - lo) * (i + 0.5)) / n;
+  const r = Math.sqrt(1 - ahead * ahead);
+  const a = i * PI * (3 - Math.sqrt(5)) + turn;
+  return out.set(Math.cos(a) * r, Math.sin(a) * r, -ahead);
+}
+
+/** Sheets of paper adrift all round the desk, more of them towards the light. */
+function sheetGeometry(): THREE.InstancedBufferGeometry {
   const rng = seeded(983);
   const between = (a: number, b: number) => a + rng() * (b - a);
-  const box = new THREE.BoxGeometry(1, 1, 1);
-  const g = new THREE.InstancedBufferGeometry();
-  g.index = box.index;
-  for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, box.getAttribute(k));
-  const centre = new Float32Array(SLABS * 3);
-  const size = new Float32Array(SLABS * 3);
-  const drift = new Float32Array(SLABS * 3);
-  const life = new Float32Array(SLABS * 4);
-  for (let i = 0; i < SLABS; ) {
-    const ahead = i < SLABS * 0.8;
-    const z = ahead ? -3 - 42 * rng() ** 1.3 : between(-4, 16);
-    const far = Math.abs(z);
-    const a = rng() * PI * 2;
-    const r = ahead ? between(0.8 + 9 / (1 + far * 0.2), 9 + far * 0.55) : between(5, 15);
-    const x = Math.cos(a) * r * 1.35;
-    const y = 1.2 + Math.sin(a) * r * 0.85;
-    const grow = 0.55 + Math.hypot(x, y, z) / 13;
-    const long = between(0.8, 4.6) * grow;
-    const wide = between(0.35, 2.3) * grow;
-    const thin = between(0.03, 0.12) * grow;
-    const kind = rng();
-    const s = kind < 0.42 ? [long, thin, wide * 1.4] : kind < 0.7 ? [thin, long * 0.8, wide * 1.4] : rng() < 0.5 ? [long * 0.8, wide * 0.7, thin] : [wide * 0.6, long * 0.8, thin];
-    const main = kind < 0.42 ? 0 : kind < 0.7 ? 1 : 0;
-    const amp = between(0.3, 0.8) * grow;
-    const d = [amp * 0.25, amp * 0.25, amp * 0.3];
-    d[main] = amp;
-    // clear of the way in, the desk and its floor
-    const gap = (v: number, k: number, half: number) => Math.abs(v) - s[k] / 2 - d[k] - half;
-    if (Math.max(gap(x, 0, 2.6), gap(y - 1.2, 1, 2.4), gap(z - 1.2, 2, 3.4)) < 0) continue;
-    centre.set([x, y, z], i * 3);
-    size.set(s, i * 3);
-    drift.set(d, i * 3);
-    life.set([between(0.22, 0.5), rng() * 100, rng() < 0.72 ? between(0, 0.45) : between(0.6, 1), between(0.3, 0.72)], i * 4);
-    i++;
+  const ahead = Math.round(SHEETS * 0.45);
+  const toHost = new THREE.Line3(EYES, HOST_AT);
+  const near = new THREE.Vector3();
+  const e = new THREE.Matrix4();
+  const made: { c: THREE.Vector3; r: number; far: number; size: number[]; drift: number[]; turn: number[]; paint: number[]; life: number[] }[] = [];
+  for (let i = 0; i < SHEETS; i++) {
+    const front = i < ahead;
+    for (let tries = 0; tries < 60; tries++) {
+      const c = front ? direction(new THREE.Vector3(), i, ahead, 0.5, 1, 0) : direction(new THREE.Vector3(), i - ahead, SHEETS - ahead, -1, 0.5, 1);
+      const loose = 0.12 + tries * 0.012;
+      c.x += between(-loose, loose);
+      c.y += between(-loose, loose);
+      c.z += between(-loose, loose);
+      const far = front ? 7 + 36 * rng() ** 1.2 : 5.5 + 19 * rng() ** 1.1;
+      c.setLength(far).add(EYES);
+      const grow = (0.5 + far / 13) * (1 - tries * 0.008);
+      const size = [between(1.2, 3.6) * grow, between(0.8, 2.2) * grow, between(0.015, 0.04) * grow];
+      const amp = between(0.15, 0.45) * grow;
+      const drift = [amp * between(0.3, 1), amp * between(0.3, 1), amp * between(0.3, 1)];
+      const curl = between(0.02, 0.13) * (rng() < 0.5 ? -1 : 1);
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(between(-1.3, 1.3), between(-PI, PI), between(-0.7, 0.7), 'YXZ'));
+      const deep = size[2] + Math.abs(curl) * size[0] * 2 + size[1] * 0.07;
+      const r = Math.hypot(size[0], size[1], deep) / 2 + amp;
+      // clear of the way in, the doorway, the desk and its floor
+      const m = e.makeRotationFromQuaternion(q).elements;
+      const reach = (k: number) => (Math.abs(m[k]) * size[0] + Math.abs(m[k + 4]) * size[1] + Math.abs(m[k + 8]) * deep) / 2 + drift[k];
+      if (Math.max(Math.abs(c.x) - reach(0) - 2.6, Math.abs(c.y - 1.2) - reach(1) - 2.4, Math.abs(c.z - 1.2) - reach(2) - 3.4) < 0) continue;
+      // and of the host, seen from the desk
+      const k = toHost.closestPointToPointParameter(c, true);
+      if (toHost.at(k, near).distanceTo(c) < r + 0.7 + 2.5 * k) continue;
+      if (made.some((o) => o.c.distanceTo(c) < (o.r + r) * 0.62)) continue;
+      const hue = rng() < 0.17 ? WARM[Math.floor(rng() * WARM.length)] : PAPERS[Math.floor(rng() * PAPERS.length)];
+      made.push({ c, r, far, size, drift, turn: q.toArray(), paint: [hue.r, hue.g, hue.b, curl], life: [between(0.22, 0.5), rng() * 100, between(0.72, 1)] });
+      break;
+    }
   }
-  g.setAttribute('aCentre', new THREE.InstancedBufferAttribute(centre, 3));
-  g.setAttribute('aSize', new THREE.InstancedBufferAttribute(size, 3));
-  g.setAttribute('aDrift', new THREE.InstancedBufferAttribute(drift, 3));
-  g.setAttribute('aLife', new THREE.InstancedBufferAttribute(life, 4));
-  g.instanceCount = SLABS;
+  // the nearest are drawn first, so that nothing is painted twice
+  made.sort((a, b) => a.far - a.r - (b.far - b.r));
+  const sheet = new THREE.BoxGeometry(1, 1, 1, 6, 2, 1);
+  const g = new THREE.InstancedBufferGeometry();
+  g.index = sheet.index;
+  for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, sheet.getAttribute(k));
+  const per = (name: string, n: number, of: (o: (typeof made)[number]) => number[]) => g.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(made.flatMap(of)), n));
+  per('aCentre', 3, (o) => o.c.toArray());
+  per('aSize', 3, (o) => o.size);
+  per('aDrift', 3, (o) => o.drift);
+  per('aTurn', 4, (o) => o.turn);
+  per('aPaint', 4, (o) => o.paint);
+  per('aLife', 3, (o) => o.life);
+  g.instanceCount = made.length;
   return g;
 }
 
@@ -558,19 +474,18 @@ function sparkGeometry(): THREE.InstancedBufferGeometry {
   g.setAttribute('position', quad.getAttribute('position'));
   const centre: number[] = [];
   const life: number[] = [];
+  const c = new THREE.Vector3();
   for (let i = 0; i < SPARKS; i++) {
-    const z = -5 - rng() * 22;
-    centre.push((rng() - 0.5) * -z * 2, 1.2 + (rng() - 0.5) * -z * 1.1, z);
-    life.push((0.12 + rng() * 0.3) * (1 - z * 0.05), rng() * 60, rng());
+    const far = 6 + rng() * 20;
+    direction(c, i, SPARKS, -1, 1, 2).multiplyScalar(far).add(EYES);
+    centre.push(c.x, c.y, c.z);
+    life.push((0.12 + rng() * 0.3) * (1 + far * 0.05), rng() * 60, rng());
   }
   g.setAttribute('aCentre', new THREE.InstancedBufferAttribute(new Float32Array(centre), 3));
   g.setAttribute('aLife', new THREE.InstancedBufferAttribute(new Float32Array(life), 3));
   g.instanceCount = SPARKS;
   return g;
 }
-
-/** Where the visitor ends up, looking down at the desk. */
-export const VOID_STOP = { x: 0, y: 1.7, z: 0.9, pitch: (-21 * PI) / 180 };
 
 const TOP = 0.75;
 const NOTE = { size: 0.34, x: 0.13, z: -0.36, tilt: (36 * PI) / 180 };
@@ -587,38 +502,51 @@ export function buildVoid(scene: THREE.Scene, kit: MeetingKit, info: NoteInfo): 
     uPale: { value: new THREE.Color('#cbc4ea') },
     uMid: { value: new THREE.Color('#978fe0') },
     uDeep: { value: new THREE.Color('#6a5fc4') },
+    uBack: { value: new THREE.Color('#d9c3e6') },
   };
   const everywhere = (m: THREE.Mesh, order: number) => {
     m.frustumCulled = false;
     m.renderOrder = order;
     scene.add(m);
   };
+  // the solid things come first, then the sheets, and the sky only where nothing covers it
+  everywhere(new THREE.Mesh(sheetGeometry(), new THREE.ShaderMaterial({ uniforms: { ...hues, uTime: time }, vertexShader: SHEET_VERTEX, fragmentShader: SHEET_FRAGMENT, clipping: true })), 5);
   everywhere(
     new THREE.Mesh(
       new THREE.SphereGeometry(1, 24, 16),
-      new THREE.ShaderMaterial({ uniforms: hues, vertexShader: SKY_VERTEX, fragmentShader: SKY_FRAGMENT, side: THREE.BackSide, depthWrite: false, depthTest: false }),
+      new THREE.ShaderMaterial({ uniforms: hues, vertexShader: SKY_VERTEX, fragmentShader: SKY_FRAGMENT, side: THREE.BackSide, depthWrite: false, depthFunc: THREE.LessEqualDepth }),
     ),
-    -10,
+    10,
   );
-  const airy = { transparent: true, depthWrite: false, clipping: true };
   everywhere(
-    new THREE.Mesh(
-      slabGeometry(),
-      new THREE.ShaderMaterial({ uniforms: { ...hues, uTime: time, uShade: { value: new THREE.Color(0.3, 0.29, 0.52) } }, vertexShader: SLAB_VERTEX, fragmentShader: SLAB_FRAGMENT, ...airy }),
-    ),
-    -2,
+    new THREE.Mesh(sparkGeometry(), new THREE.ShaderMaterial({ uniforms: { uTime: time }, vertexShader: SPARK_VERTEX, fragmentShader: SPARK_FRAGMENT, transparent: true, depthWrite: false, clipping: true })),
+    -1,
   );
-  everywhere(new THREE.Mesh(sparkGeometry(), new THREE.ShaderMaterial({ uniforms: { uTime: time }, vertexShader: SPARK_VERTEX, fragmentShader: SPARK_FRAGMENT, ...airy })), -1);
 
   // pushed back a little so the pencil lines on its edges stay visible
   const solid = new THREE.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 });
   const pencil = new THREE.LineBasicMaterial({ color: PENCIL, transparent: true, opacity: 0.6 });
 
-  // the doorway stands on its own
+  // the doorway stands on its own, its door closed behind whoever came in: all of the leaf is past z = 3.21,
+  // where the engine clips it while the camera is still coming through
   const frame = new Batch();
   for (const x of [-1, 1]) frame.box(0.12, 2.37, 0.12, place(x * 0.635, 1.185, 3.26), SLATE);
   frame.box(1.15, 0.12, 0.12, place(0, 2.31, 3.26), SLATE);
   frame.box(1.39, 0.06, 0.16, place(0, -0.031, 3.26), SLATE);
+  // only its near side exists: from behind it would fill the screen with pixels to throw away
+  const board = (w: number, h: number, y: number, z: number, color: number) => {
+    const m = place(0, y, z, PI);
+    frame.add(new THREE.PlaneGeometry(w, h), m, color, true);
+    const [a, b] = [w / 2, h / 2];
+    frame.line(m, -a, -b, 0, a, -b, 0, a, -b, 0, a, b, 0, a, b, 0, -a, b, 0, -a, b, 0, -a, -b, 0);
+  };
+  board(1.15, 2.25, 1.125, 3.265, 0xf7dfae);
+  for (const [y, h] of [[0.56, 0.72], [1.58, 0.98]]) {
+    board(0.86, h, y, 3.257, 0xe9c98e);
+    board(0.76, h - 0.1, y, 3.25, 0xfbe8c0);
+  }
+  frame.rod(0.036, 0.008, place(0.49, 1.04, 3.26, 0, PI / 2), 0xb98a4c);
+  frame.add(new THREE.SphereGeometry(0.03, 12, 8), place(0.49, 1.04, 3.243), 0xf0c878);
   frame.addTo(scene, solid, pencil);
 
   /* the desk, on its own piece of floor */
@@ -756,10 +684,16 @@ export function buildVoid(scene: THREE.Scene, kit: MeetingKit, info: NoteInfo): 
     b.rod(0.011, 0.025, place(0, -0.1125, 0), 0xe58f9f, true, 6);
   });
 
+  const host = buildHost(solid, pencil);
+  host.object.position.copy(HOST_AT);
+  scene.add(host.object);
+
   const update = (t: number) => {
     time.value = t;
+    host.update(t);
     desk.position.y = 0.012 * Math.sin(t * 0.55);
-    for (const a of adrift) {
+    for (let i = 0; i < adrift.length; i++) {
+      const a = adrift[i];
       const k = t * a.speed + a.phase;
       a.o.position.set(a.x + 0.09 * Math.sin(k), a.y + 0.08 * Math.sin(k * 1.31), a.z + 0.06 * Math.cos(k * 0.8));
       a.o.rotation.set(0.35 * Math.sin(k * 0.7), 0.5 * Math.sin(k * 0.53), 0.5 * Math.sin(k * 0.61 + 1));
