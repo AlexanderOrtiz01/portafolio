@@ -25,7 +25,7 @@ import {
 } from './textures';
 
 /**
- * Outdoor pieces for the sketch world: the entrance facade (ground, path, tree, window, bush)
+ * Outdoor pieces for the sketch world: the street (ground, tree)
  * and the balcony behind each door (railing, skyline, clouds, sun). Graphite linework with
  * coloured pencil and watercolour on top, all drawn by code.
  */
@@ -107,134 +107,6 @@ export function groundTexture(seed = 61): THREE.CanvasTexture {
     });
   }
   return toTexture(c, true);
-}
-
-/** Warm sandstone stepping-stone path, 512×1024, repeats along its length. */
-export function pathTexture(seed = 67): THREE.CanvasTexture {
-  const W = 512;
-  const H = 1024;
-  const rng = seeded(seed);
-  const { c, ctx } = makeCanvas(W, H);
-  paper(ctx, W, H, rng, '#ece0c8');
-  // mossy gaps between stones
-  ctx.fillStyle = `rgba(${rgbStr(PAL.sage)},0.35)`;
-  ctx.fillRect(0, 0, W, H);
-  let y = 0;
-  const stones = [PAL.sand, PAL.sand, PAL.peach, PAL.ochre, '#d8c3a0'];
-  while (y < H) {
-    const h = Math.min(90 + rng() * 60, H - y);
-    // the last row fills to the edge so the tile repeats cleanly
-    const rowH = H - y - h < 60 ? H - y : h;
-    let x = 20;
-    while (x < W - 60) {
-      const w = 110 + rng() * 120;
-      const ww = Math.min(w, W - 20 - x);
-      const sx = x + 5;
-      const sy = y + 5;
-      const sw = ww - 10;
-      const sh = rowH - 10;
-      tint(ctx, rng, sx, sy, sw, sh, pick(rng, stones), 0.6);
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(sx, sy, sw, sh);
-      ctx.clip();
-      granulate(ctx, sx, sy, sw, sh, 0.9);
-      ctx.restore();
-      tone(ctx, sx, sy, sw, sh, 'bottom', 0.2);
-      if (rng() < 0.5) hatch(ctx, rng, sx + 2, sy + sh - 20, sw - 4, 18, 0.3, 6, 0.24);
-      sketchRect(ctx, rng, sx, sy, sw, sh, { alpha: 0.7, width: 1.8, jitter: 2.5 });
-      x += ww;
-    }
-    y += rowH;
-  }
-  // grassy edges
-  for (const ex of [6, W - 6]) {
-    for (let i = 0; i < 50; i++) {
-      const yy = 12 + rng() * (H - 24);
-      pencilLine(ctx, rng, ex, yy, ex + (rng() - 0.5) * 14, yy - 10 - rng() * 10, {
-        alpha: 0.7,
-        width: 1.6,
-        passes: 1,
-        overshoot: 0,
-        color: rgbStr(PAL.green),
-      });
-    }
-  }
-  return toTexture(c, true);
-}
-
-/** A window with sky-blue glass, teal shutters and a flower box, transparent around it. 512². */
-export function windowTexture(seed = 71): THREE.CanvasTexture {
-  const S = 512;
-  const rng = seeded(seed);
-  const { c, ctx } = makeCanvas(S, S);
-  const x = 96;
-  const y = 40;
-  const w = 320;
-  const h = 360;
-  ctx.fillStyle = '#f7f1e2';
-  ctx.fillRect(x, y, w, h);
-  // panes: sky-blue glass, lighter at the top, with reflections
-  wash(ctx, rng, x + 14, y + 14, w - 28, h - 28, PAL.sky, 1.1);
-  tone(ctx, x + 14, y + 14, w - 28, h - 28, 'bottom', 0.25, rgbStr(PAL.blue));
-  for (const [ox, oy] of [
-    [40, 40],
-    [w / 2 + 30, h / 2 + 30],
-  ]) {
-    pencilLine(ctx, rng, x + ox, y + oy + 60, x + ox + 60, y + oy, { alpha: 0.85, width: 6, color: '255,255,250', passes: 1 });
-    pencilLine(ctx, rng, x + ox + 20, y + oy + 70, x + ox + 70, y + oy + 20, { alpha: 0.7, width: 3, color: '255,255,250', passes: 1 });
-  }
-  hatch(ctx, rng, x + 14, y + 14, w - 28, h - 28, -0.9, 16, 0.12);
-  wash(ctx, rng, x, y, w, 14, PAL.butter, 1);
-  sketchRect(ctx, rng, x, y, w, h, { alpha: 0.9, width: 3 });
-  sketchRect(ctx, rng, x + 14, y + 14, w - 28, h - 28, { alpha: 0.7, width: 2 });
-  pencilLine(ctx, rng, x + w / 2, y + 14, x + w / 2, y + h - 14, { alpha: 0.85, width: 3 });
-  pencilLine(ctx, rng, x + 14, y + h / 2, x + w - 14, y + h / 2, { alpha: 0.85, width: 3 });
-  // shutters
-  for (const sx of [x - 70, x + w + 4]) {
-    ctx.fillStyle = '#efe8d8';
-    ctx.fillRect(sx, y, 66, h);
-    wash(ctx, rng, sx, y, 66, h, PAL.teal, 1.1);
-    tone(ctx, sx, y, 66, h, sx < x ? 'right' : 'left', 0.22);
-    sketchRect(ctx, rng, sx, y, 66, h, { alpha: 0.85, width: 2 });
-    for (let yy = y + 18; yy < y + h - 10; yy += 18) {
-      pencilLine(ctx, rng, sx + 6, yy, sx + 60, yy + 4, { alpha: 0.5, width: 1.3, passes: 1 });
-    }
-  }
-  // sill and flower box
-  pencilLine(ctx, rng, x - 20, y + h + 6, x + w + 20, y + h + 6, { alpha: 0.9, width: 3.2 });
-  const by = y + h + 12;
-  ctx.fillStyle = '#efe7d8';
-  ctx.fillRect(x + 10, by, w - 20, 50);
-  wash(ctx, rng, x + 10, by, w - 20, 50, PAL.terracotta, 1.1);
-  tone(ctx, x + 10, by, w - 20, 50, 'bottom', 0.25);
-  sketchRect(ctx, rng, x + 10, by, w - 20, 50, { alpha: 0.85, width: 2 });
-  for (let i = 0; i < 11; i++) {
-    const fx = x + 26 + i * ((w - 52) / 10);
-    const fy = by - 10 - rng() * 20;
-    pencilLine(ctx, rng, fx, by, fx + (rng() - 0.5) * 10, fy, { alpha: 0.8, width: 1.8, passes: 1, color: rgbStr(PAL.green) });
-    // leaves
-    ctx.fillStyle = `rgba(${rgbStr(PAL.green)},0.75)`;
-    ctx.beginPath();
-    ctx.ellipse(fx - 6, by - 6, 7, 4, -0.5, 0, Math.PI * 2);
-    ctx.ellipse(fx + 6, by - 8, 7, 4, 0.5, 0, Math.PI * 2);
-    ctx.fill();
-    const hex = pick(rng, [PAL.lilac, PAL.pink, PAL.pink, PAL.lilac, PAL.red]);
-    const r = 9 + rng() * 5;
-    ctx.fillStyle = `rgba(${rgbStr(hex)},0.85)`;
-    for (let p = 0; p < 5; p++) {
-      const a = (p / 5) * Math.PI * 2 + rng();
-      ctx.beginPath();
-      ctx.arc(fx + Math.cos(a) * r * 0.55, fy + Math.sin(a) * r * 0.55, r * 0.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = 'rgba(242,195,60,0.95)';
-    ctx.beginPath();
-    ctx.arc(fx, fy, r * 0.25, 0, Math.PI * 2);
-    ctx.fill();
-    sketchEllipse(ctx, rng, fx, fy, r, r * 0.9, { alpha: 0.5, width: 1.2, passes: 1 });
-  }
-  return toTexture(c);
 }
 
 /** A foliage cluster: green wash, yellow-green highlight, darker shadow side, loopy outline. */
@@ -330,42 +202,6 @@ export function treeTexture(seed = 73): THREE.CanvasTexture {
     [bx, 300, 210, PAL.green],
   ];
   for (const [x, y, r, col] of blobs) scribbleBlob(ctx, rng, x, y, r, 0.85, col);
-  return toTexture(c);
-}
-
-/** A rounded bush with red berries, transparent background, 512×256. */
-export function bushTexture(seed = 79): THREE.CanvasTexture {
-  const W = 512;
-  const H = 256;
-  const rng = seeded(seed);
-  const { c, ctx } = makeCanvas(W, H);
-  const blobs = [
-    [140, 160, 90],
-    [380, 165, 85],
-    [260, 130, 110],
-  ] as const;
-  for (const [x, y, r] of blobs) scribbleBlob(ctx, rng, x, y, r, 0.8, PAL.green);
-  for (let i = 0; i < 26; i++) {
-    const [x, y, r] = pick(rng, blobs);
-    const a = rng() * Math.PI * 2;
-    const d = rng() * r * 0.75;
-    const px = x + Math.cos(a) * d;
-    const py = y + Math.sin(a) * d;
-    ctx.fillStyle = `rgba(${rgbStr(PAL.red)},0.95)`;
-    ctx.beginPath();
-    ctx.arc(px, py, 5 + rng() * 2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,240,230,0.85)';
-    ctx.beginPath();
-    ctx.arc(px - 1.8, py - 1.8, 1.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = `rgba(${GRAPHITE},0.55)`;
-    ctx.beginPath();
-    ctx.arc(px, py, 6, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  pencilLine(ctx, rng, 30, H - 6, W - 30, H - 6, { alpha: 0.6, width: 2 });
   return toTexture(c);
 }
 

@@ -107,6 +107,8 @@ a {
   justify-content: space-between;
   gap: 1rem;
   padding: 1rem clamp(1rem, 3vw, 2.25rem);
+  /* paper behind the name, so it reads over the building's balconies and dark cladding */
+  background: linear-gradient(rgba(243, 238, 227, 0.94) 65%, rgba(243, 238, 227, 0));
   pointer-events: none;
   transition: opacity 0.4s var(--ease);
 }

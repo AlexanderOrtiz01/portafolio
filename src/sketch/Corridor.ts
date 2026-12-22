@@ -17,6 +17,8 @@ export interface CorridorCallbacks {
 export interface CorridorOptions {
   /** Text of the sign over the front door. */
   entrance?: string;
+  /** Never build the inside on its own (capturing the poster, which only shows the street). */
+  streetOnly?: boolean;
 }
 
 /* corridor dimensions, in metres */
@@ -33,9 +35,12 @@ const OPEN_ANGLE = 1.3;
 const SKETCHES: SketchKind[] = ['code', 'bug', 'laptop', 'mountains'];
 
 /* the street in front of the building */
-const OUT_Z = 11.5;
+const OUT_Z = 14.5;
 const FACADE_W = 17;
-const FACADE_H = 5.2;
+/** Ground floor height, height of each floor above, and the whole front. */
+const GROUND_H = 3.5;
+const FLOOR_H = 2.8;
+const FACADE_H = GROUND_H + FLOOR_H * 2 + 0.3;
 const ENT_W = 2;
 const ENT_H = 2.55;
 /** The front doors swing open while the camera walks from ENT_FAR to ENT_NEAR. */
@@ -117,6 +122,8 @@ export class Corridor {
   private readonly entranceLeaves: THREE.Object3D[] = [];
   private entranceSignMat: THREE.MeshBasicMaterial | null = null;
   private entranceLabel: string;
+  /** Resolves once every drawing of the street is on the GPU. */
+  readonly streetReady: Promise<unknown>;
   private entranceOpen = 0;
   private hoverEntrance = false;
   private balconySignMat: THREE.MeshBasicMaterial | null = null;
@@ -259,8 +266,17 @@ export class Corridor {
     this.doorDefs = doors.slice();
     this.endZ = endZ;
     this.buildFacade();
+    const street = new Set<THREE.Texture>();
+    this.scene.traverse((o) => {
+      const mat = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      for (const m of mat ? [mat].flat() : []) {
+        const map = (m as THREE.MeshBasicMaterial).map;
+        if (map) street.add(map);
+      }
+    });
+    this.streetReady = Promise.all([...street].map((t) => this.whenUploaded(t)));
     this.compileQueue.push({ scene: this.scene, target: null });
-    this.interiorTimer = window.setTimeout(() => {
+    if (!opts.streetOnly) this.interiorTimer = window.setTimeout(() => {
       const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number };
       if (w.requestIdleCallback) w.requestIdleCallback(() => this.ensureInterior(), { timeout: 3000 });
       else this.ensureInterior();
@@ -538,55 +554,93 @@ export class Corridor {
     return new THREE.Mesh(new THREE.PlaneGeometry(w, h), this.basic(t, extra));
   }
 
-  /** The outside of the building: brick front with a sign, double doors, windows, a tree and a path. */
+  /** A box whose sides show repeating texture `tex` (one tile covers tileW × tileH metres), with a plain top and underside. */
+  private cladBox(tex: THREE.Texture, w: number, h: number, d: number, tileW: number, tileH: number, top: number, under = top): THREE.Mesh {
+    const face = (len: number) => {
+      const t = this.textures.copy(tex);
+      t.repeat.set(len / tileW, h / tileH);
+      return this.basic(t);
+    };
+    const ends = face(d);
+    const front = face(w);
+    const plain = (color: number) => new THREE.MeshBasicMaterial({ color });
+    return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [ends, ends, plain(top), plain(under), front, front]);
+  }
+
+  /** The outside: an apartment building with a canopied glass entrance, balconies and a planted forecourt. */
   private buildFacade(): void {
     const s = this.scene;
-    const brick = this.tex('brick');
-    const side = (FACADE_W - ENT_W) / 2;
-    const both = { side: THREE.DoubleSide };
-    for (const sgn of [-1, 1]) {
-      const m = this.tiled(brick, side, FACADE_H, 2.4, 1.6, both);
-      m.position.set(sgn * (ENT_W / 2 + side / 2), FACADE_H / 2, BACK_Z);
-      s.add(m);
-    }
-    const lintel = this.tiled(brick, ENT_W, FACADE_H - ENT_H, 2.4, 1.6, both);
-    lintel.position.set(0, ENT_H + (FACADE_H - ENT_H) / 2, BACK_Z);
-    s.add(lintel);
-
-    // cornice along the top and the outline of the building
-    const cornice = new THREE.Mesh(new THREE.BoxGeometry(FACADE_W + 0.4, 0.22, 0.35), new THREE.MeshBasicMaterial({ color: 0xe9e2d3 }));
-    cornice.position.set(0, FACADE_H + 0.11, BACK_Z + 0.1);
-    s.add(cornice);
+    const cut = { transparent: true, alphaTest: 0.02 };
     const pts: number[] = [];
     const seg = (x1: number, y1: number, z1: number, x2: number, y2: number, z2: number) => pts.push(x1, y1, z1, x2, y2, z2);
-    const fz = BACK_Z + 0.012;
+    const box = (x: number, y: number, z: number, w: number, h: number, d: number) => {
+      const [x0, x1, y0, y1, zf] = [x - w / 2, x + w / 2, y - h / 2, y + h / 2, z + d / 2 + 0.006];
+      seg(x0, y0, zf, x1, y0, zf);
+      seg(x0, y1, zf, x1, y1, zf);
+      seg(x0, y0, zf, x0, y1, zf);
+      seg(x1, y0, zf, x1, y1, zf);
+    };
+    const put = (m: THREE.Mesh, x: number, y: number, z: number) => {
+      m.position.set(x, y, z);
+      s.add(m);
+      return m;
+    };
+    /** A wall with the doorway cut out of it, from x = -w/2 to w/2. */
+    const wallWithDoor = (tex: THREE.Texture, w: number, h: number, tileW: number, tileH: number, z: number) => {
+      const side = (w - ENT_W) / 2;
+      for (const sgn of [-1, 1]) put(this.tiled(tex, side, h, tileW, tileH), sgn * (ENT_W / 2 + side / 2), h / 2, z);
+      put(this.tiled(tex, ENT_W, h - ENT_H, tileW, tileH), 0, ENT_H + (h - ENT_H) / 2, z);
+    };
+
+    // walls: render outside, the corridor's brick on the inner face, slate cladding around the entrance
+    const cladding = this.tex('cladding');
+    wallWithDoor(this.tex('stucco'), FACADE_W, FACADE_H, FLOOR_H, FLOOR_H, BACK_Z);
+    wallWithDoor(this.tex('brick'), W, H, 2.4, 1.6, BACK_Z - 0.01);
+    wallWithDoor(cladding, 5, GROUND_H - 0.3, 1.8, 1.8, BACK_Z + 0.012);
+
+    // floor bands, roof cornice and the outline of the building
+    const pale = new THREE.MeshBasicMaterial({ color: 0xf0ede4 });
+    for (const y of [GROUND_H, GROUND_H + FLOOR_H]) {
+      put(new THREE.Mesh(new THREE.BoxGeometry(FACADE_W, 0.14, 0.12), pale), 0, y, BACK_Z + 0.06);
+      box(0, y, BACK_Z + 0.06, FACADE_W, 0.14, 0.12);
+    }
+    put(new THREE.Mesh(new THREE.BoxGeometry(FACADE_W + 0.4, 0.3, 0.4), new THREE.MeshBasicMaterial({ color: 0x66737f })), 0, FACADE_H + 0.15, BACK_Z + 0.1);
+    box(0, FACADE_H + 0.15, BACK_Z + 0.1, FACADE_W + 0.4, 0.3, 0.4);
+    const fz = BACK_Z + 0.02;
     seg(-FACADE_W / 2, 0, fz, -FACADE_W / 2, FACADE_H, fz);
     seg(FACADE_W / 2, 0, fz, FACADE_W / 2, FACADE_H, fz);
-    seg(-FACADE_W / 2 - 0.2, FACADE_H, BACK_Z + 0.28, FACADE_W / 2 + 0.2, FACADE_H, BACK_Z + 0.28);
-    seg(-FACADE_W / 2 - 0.2, FACADE_H + 0.22, BACK_Z + 0.28, FACADE_W / 2 + 0.2, FACADE_H + 0.22, BACK_Z + 0.28);
     // door frame, drawn twice like a pencil line
     for (const o of [0, 0.03]) {
       seg(-ENT_W / 2 - o, 0, fz, -ENT_W / 2 - o, ENT_H + o, fz);
       seg(ENT_W / 2 + o, 0, fz, ENT_W / 2 + o, ENT_H + o, fz);
       seg(-ENT_W / 2 - o, ENT_H + o, fz, ENT_W / 2 + o, ENT_H + o, fz);
     }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    s.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x2a2826, transparent: true, opacity: 0.6 })));
 
-    // the sign over the door
-    this.entranceSignMat = this.basic(this.tex('sign', this.entranceLabel, 400), { transparent: true, alphaTest: 0.02 });
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 1.4), this.entranceSignMat);
-    sign.position.set(0, ENT_H + 1.25, BACK_Z + 0.06);
-    s.add(sign);
+    // canopy over the entrance, with spotlights underneath
+    const canopy = { w: 5.6, h: 0.45, d: 1.9, y: 3.05 };
+    put(this.cladBox(cladding, canopy.w, canopy.h, canopy.d, 1.8, 0.9, 0x7b8893, 0xf3ead6), 0, canopy.y, BACK_Z + canopy.d / 2);
+    box(0, canopy.y, BACK_Z + canopy.d / 2, canopy.w, canopy.h, canopy.d);
+    const lamp = new THREE.MeshBasicMaterial({ color: 0xffd873 });
+    for (const x of [-1.8, -0.6, 0.6, 1.8]) {
+      const l = put(new THREE.Mesh(new THREE.CircleGeometry(0.1, 20), lamp), x, canopy.y - canopy.h / 2 - 0.004, BACK_Z + 1.2);
+      l.rotation.x = Math.PI / 2;
+    }
 
-    // double doors, opening inwards
+    // fixed glass pane on one side of the doors, entry phone on the other
+    put(new THREE.Mesh(new THREE.PlaneGeometry(0.8, ENT_H), this.basic(this.tex('glassDoor', 0))), -1.5, ENT_H / 2, BACK_Z + 0.022);
+    put(new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.48), this.basic(this.tex('intercom'))), 1.4, 1.5, BACK_Z + 0.022);
+
+    // the sign on the wall above the canopy
+    this.entranceSignMat = this.basic(this.tex('sign', this.entranceLabel, 400), cut);
+    put(new THREE.Mesh(new THREE.PlaneGeometry(3.8, 1.9), this.entranceSignMat), 0, 4.75, BACK_Z + 0.14);
+
+    // glass double doors, opening inwards
     for (const sgn of [-1, 1] as const) {
       const pivot = new THREE.Object3D();
       pivot.position.set(sgn * (ENT_W / 2), 0, BACK_Z + 0.02);
       const g = new THREE.PlaneGeometry(ENT_W / 2, ENT_H);
       g.translate((-sgn * ENT_W) / 4, ENT_H / 2, 0);
-      const leaf = new THREE.Mesh(g, this.basic(this.tex('door', sgn < 0 ? 50 : 51, true), { side: THREE.DoubleSide }));
+      const leaf = new THREE.Mesh(g, this.basic(this.tex('glassDoor', sgn < 0 ? 1 : -1)));
       leaf.userData.entrance = true;
       pivot.userData.sgn = sgn;
       pivot.add(leaf);
@@ -595,37 +649,81 @@ export class Corridor {
       this.pickables.push(leaf);
     }
 
-    // windows with flower boxes
-    const winMat = this.basic(this.tex('window'), { transparent: true, alphaTest: 0.02 });
-    for (const x of [-4.1, 4.1]) {
-      const w = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), winMat);
-      w.position.set(x, 1.85, BACK_Z + 0.03);
-      s.add(w);
+    // windows, and balconies on the floors above
+    const winMat = this.basic(this.tex('flatWindow', false));
+    const tallMat = this.basic(this.tex('flatWindow', true));
+    const win = (x: number, y: number, w: number, h: number, mat: THREE.Material) => {
+      put(new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat), x, y, BACK_Z + 0.02);
+      put(new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 0.08, 0.16), pale), x, y - h / 2 - 0.04, BACK_Z + 0.08);
+      box(x, y - h / 2 - 0.04, BACK_Z + 0.08, w + 0.2, 0.08, 0.16);
+    };
+    for (const x of [-5.2, 5.2]) win(x, 1.95, 2, 1.6, winMat);
+    const rail = this.tex('ironRail');
+    for (const base of [GROUND_H, GROUND_H + FLOOR_H]) {
+      for (const sgn of [-1, 1]) {
+        win(sgn * 7.2, base + 1.5, 1.4, 1.4, winMat);
+        const x = sgn * 4.3;
+        const [bw, bd] = [2.7, 1];
+        put(new THREE.Mesh(new THREE.PlaneGeometry(1.7, 2.1), tallMat), x, base + 1.15, BACK_Z + 0.02);
+        put(new THREE.Mesh(new THREE.BoxGeometry(bw, 0.18, bd), pale), x, base, BACK_Z + bd / 2);
+        box(x, base, BACK_Z + bd / 2, bw, 0.18, bd);
+        put(this.tiled(rail, bw, 0.95, 1.4, 0.95, cut), x, base + 0.56, BACK_Z + bd - 0.03);
+        for (const e of [-1, 1]) {
+          put(this.tiled(rail, bd, 0.95, 1.4, 0.95, cut), x + (e * bw) / 2, base + 0.56, BACK_Z + bd / 2).rotation.y = Math.PI / 2;
+        }
+      }
     }
-    // ground, path, tree and bushes
-    const ground = this.tiled(this.tex('ground'), 60, 40, 3, 3);
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.set(0, -0.01, BACK_Z + 20);
-    s.add(ground);
-    const path = this.tiled(this.tex('path'), 2.2, 20, 2.2, 4.4, { transparent: false });
-    path.rotation.x = -Math.PI / 2;
-    path.position.set(0, 0.002, BACK_Z + 10);
-    s.add(path);
-    const tree = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 4.6), this.basic(this.tex('tree'), { transparent: true, alphaTest: 0.02 }));
-    tree.position.set(-5.9, 2.3, BACK_Z + 0.9);
-    s.add(tree);
-    const bushMat = this.basic(this.tex('bush'), { transparent: true, alphaTest: 0.02 });
-    for (const [x, z] of [[-2.4, BACK_Z + 0.35], [2.6, BACK_Z + 0.35], [6.4, BACK_Z + 0.6]] as const) {
-      const b = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.9), bushMat);
-      b.position.set(x, 0.45, z);
-      s.add(b);
+    for (const x of [-1.2, 1.2]) win(x, GROUND_H + FLOOR_H + 1.5, 1.4, 1.4, winMat);
+
+    // lawn, paved walk and forecourt
+    const flat = (m: THREE.Mesh, x: number, y: number, z: number) => {
+      m.rotation.x = -Math.PI / 2;
+      return put(m, x, y, z);
+    };
+    flat(this.tiled(this.tex('ground'), 60, 40, 3, 3), 0, -0.01, BACK_Z + 20);
+    const pavers = this.tex('paver');
+    flat(this.tiled(pavers, 5.2, 20, 2, 2), 0, 0.004, BACK_Z + 10);
+    const kerb = new THREE.MeshBasicMaterial({ color: 0xd6d3ca });
+    for (const x of [-2.66, 2.66]) put(new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 20), kerb), x, 0.04, BACK_Z + 10);
+
+    // raised concrete beds: shrubs behind, yellow flowers in front
+    const concrete = this.tex('concrete');
+    const flowers = this.basic(this.tex('flowers'), cut);
+    const shrubs = this.basic(this.tex('shrubs'), cut);
+    const bed = (x: number, z: number, w: number, d: number, h: number) => {
+      put(this.cladBox(concrete, w, h, d, h * 4, h, 0x7a5a40), x, h / 2, z);
+      box(x, h / 2, z, w, h, d);
+      const n = Math.max(1, Math.round(w / 2.3));
+      for (let i = 0; i < n; i++) {
+        const px = x - w / 2 + ((i + 0.5) * w) / n;
+        const pw = (w / n) * 1.06;
+        put(new THREE.Mesh(new THREE.PlaneGeometry(pw, pw * 0.42), shrubs), px, h + pw * 0.2, z - d * 0.25).scale.x = i % 2 ? -1 : 1;
+        put(new THREE.Mesh(new THREE.PlaneGeometry(pw, pw * 0.3), flowers), px, h + pw * 0.14, z + d * 0.3).scale.x = i % 2 ? -1 : 1;
+      }
+    };
+    for (const sgn of [-1, 1]) {
+      bed(sgn * 5.7, BACK_Z + 0.9, 5.2, 1.1, 0.42);
+      bed(sgn * 4.5, BACK_Z + 4.2, 2.8, 1, 0.34);
     }
-    // a couple of clouds peeking over the roof
-    for (const [x, y, z, seed] of [[-5, 6.4, BACK_Z - 3, 1], [4.5, 6.9, BACK_Z - 5, 2]] as const) {
-      const c = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 1.8), this.basic(this.tex('cloud', 600 + seed), { transparent: true, alphaTest: 0.02, fog: false }));
-      c.position.set(x, y, z);
-      s.add(c);
+
+    // clipped box trees in tall pots on both sides of the doors
+    const potMat = this.basic(this.tex('pot'), cut);
+    for (const x of [-2.15, 2.15]) put(new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.9), potMat), x, 0.95, BACK_Z + 1.75);
+
+    // iron fence beside the building, trees in front of it and the city behind
+    const treeMat = this.basic(this.tex('tree'), cut);
+    for (const sgn of [-1, 1]) {
+      put(this.tiled(rail, 9, 1.7, 2.6, 1.7, cut), sgn * (FACADE_W / 2 + 4.5), 0.85, BACK_Z);
+      put(this.tiled(this.tex('skyline', 89, 1), 24, 8, 32, 8, { ...cut, opacity: 0.8 }), sgn * (FACADE_W / 2 + 12), 3.9, BACK_Z - 8);
+      put(new THREE.Mesh(new THREE.PlaneGeometry(5.4, 5.4), treeMat), sgn * 9.3, 2.7, BACK_Z + 1.4).scale.x = sgn;
     }
+    for (const [x, y, z, seed] of [[-13, 9.4, BACK_Z - 5, 1], [13.5, 8.6, BACK_Z - 6, 2]] as const) {
+      put(new THREE.Mesh(new THREE.PlaneGeometry(4.4, 2.2), this.basic(this.tex('cloud', 600 + seed), { ...cut, fog: false })), x, y, z);
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    s.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x2a2826, transparent: true, opacity: 0.6 })));
   }
 
   /** The balcony behind every door: floor, side walls, railing, a skyline, clouds and hanging sketches. */

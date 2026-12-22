@@ -38,7 +38,7 @@
       .sk-poster-shot #sk-poster {
         display: none;
       }
-      /* Loader: a house sketched in pencil while the page gets ready. */
+      /* Loader: a building sketched in pencil while the page gets ready. */
       #sk-loader {
         position: fixed;
         inset: 0;
@@ -107,23 +107,28 @@
   <body>
     <div id="sk-loader" role="status" aria-live="polite">
       <svg viewBox="0 0 200 160" aria-hidden="true">
-        <path class="ln" pathLength="1" d="M20 150 L180 151" />
-        <path class="ln" pathLength="1" style="animation-delay:.15s" d="M36 150 L37 72 L163 71 L164 150" />
-        <path class="ln" pathLength="1" style="animation-delay:.35s" d="M26 76 L100 18 L174 75" />
-        <path class="ln c1" pathLength="1" style="animation-delay:.6s" d="M88 150 L88 104 L112 104 L113 150" />
-        <path class="ln c2" pathLength="1" style="animation-delay:.8s" d="M50 90 L74 90 L74 112 L50 112 Z M62 90 L62 112" />
-        <path class="ln c2" pathLength="1" style="animation-delay:.9s" d="M126 90 L150 90 L150 112 L126 112 Z M138 90 L138 112" />
-        <path class="ln c3" pathLength="1" style="animation-delay:1.05s" d="M10 150 C4 130 22 122 24 136 C30 120 44 134 36 150" />
+        <path class="ln" pathLength="1" d="M8 150 L192 151" />
+        <path class="ln" pathLength="1" style="animation-delay:.12s" d="M46 150 L47 20 L153 19 L154 150" />
+        <path class="ln" pathLength="1" style="animation-delay:.28s" d="M40 20 L41 12 L160 11 L160 19 Z" />
+        <path class="ln" pathLength="1" style="animation-delay:.4s" d="M47 56 L153 55 M47 92 L153 91" />
+        <path class="ln c2" pathLength="1" style="animation-delay:.5s" d="M58 28 L78 28 L78 55 L58 55 Z M68 28 L68 55 M122 28 L142 28 L142 55 L122 55 Z M132 28 L132 55" />
+        <path class="ln c2" pathLength="1" style="animation-delay:.6s" d="M58 64 L78 64 L78 91 L58 91 Z M68 64 L68 91 M122 64 L142 64 L142 91 L122 91 Z M132 64 L132 91" />
+        <path class="ln c2" pathLength="1" style="animation-delay:.68s" d="M90 30 L110 30 L110 46 L90 46 Z M90 66 L110 66 L110 82 L90 82 Z" />
+        <path class="ln" pathLength="1" style="animation-delay:.76s" d="M52 56 L52 45 L84 45 L84 56 M60 45 L60 56 M68 45 L68 56 M76 45 L76 56 M116 56 L116 45 L148 45 L148 56 M124 45 L124 56 M132 45 L132 56 M140 45 L140 56" />
+        <path class="ln" pathLength="1" style="animation-delay:.84s" d="M52 92 L52 81 L84 81 L84 92 M60 81 L60 92 M68 81 L68 92 M76 81 L76 92 M116 92 L116 81 L148 81 L148 92 M124 81 L124 92 M132 81 L132 92 M140 81 L140 92" />
+        <path class="ln c1" pathLength="1" style="animation-delay:.92s" d="M74 108 L75 101 L126 101 L126 108 Z M84 150 L84 108 M116 108 L116 150 M100 108 L100 150 M96 128 L96 134 M104 128 L104 134" />
+        <path class="ln c3" pathLength="1" style="animation-delay:1s" d="M12 150 C6 132 22 124 26 136 C32 122 46 134 40 150 M160 150 C156 132 170 124 175 136 C182 124 194 136 188 150" />
+        <path class="ln c3" pathLength="1" style="animation-delay:1.05s" d="M62 138 C50 134 54 119 64 121 C75 119 78 134 67 138 Z M58 138 L73 138 L70 150 L61 150 Z M134 138 C122 134 126 119 136 121 C147 119 150 134 139 138 Z M130 138 L145 138 L142 150 L133 150 Z" />
       </svg>
       <div class="bar"><i></i></div>
-      <p id="sk-loader-text">Dibujando la casa…</p>
+      <p id="sk-loader-text">Dibujando el edificio…</p>
     </div>
     <script>
       (function () {
         var root = document.documentElement;
         var q = new URLSearchParams(location.search);
         if (q.has('poster')) return;
-        if (q.get('lang') === 'en') document.getElementById('sk-loader-text').textContent = 'Sketching the house…';
+        if (q.get('lang') === 'en') document.getElementById('sk-loader-text').textContent = 'Sketching the building…';
         var el = document.getElementById('sk-loader');
         var bar = el.querySelector('.bar i');
         var steps = 0;
@@ -148,7 +153,7 @@
         });
         if (document.readyState === 'complete') step();
         else addEventListener('load', step);
-        // never keep the house hidden for long, whatever happens
+        // never keep the building hidden for long, whatever happens
         setTimeout(function () { if (steps < total) { steps = total - 1; step(); } }, 6000);
       })();
     </script>

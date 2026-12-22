@@ -612,11 +612,20 @@ export default function SketchApp() {
               },
               onProgress: (p) => setProgress(p),
               onOffice: (inside) => setInOffice(inside),
-            }, { entrance: CONTENT[langRef.current].cover.title });
+            }, {
+              entrance: CONTENT[langRef.current].cover.title,
+              streetOnly: new URLSearchParams(location.search).has('poster'),
+            });
             corridorRef.current = corridor;
             setMode('3d');
-            // the street textures are drawn in a worker; give them a moment before the fade
-            fadeTimer = window.setTimeout(() => !cancelled && setReady(true), 1400);
+            // the street textures are drawn in a worker: fade once they are all in, or after 5 s anyway
+            const show = () => {
+              clearTimeout(fadeTimer);
+              if (!cancelled) setReady(true);
+            };
+            fadeTimer = window.setTimeout(show, 5000);
+            // two more frames' worth of time, so the last drawings are on screen
+            void corridor.streetReady.then(() => window.setTimeout(show, 150));
             return corridor;
           } catch {
             setMode('flat');
