@@ -613,6 +613,7 @@ export default function SketchApp() {
               onProgress: (p) => setProgress(p),
               onOffice: (inside) => setInOffice(inside),
             }, {
+              name: CONTENT[langRef.current].cover.top,
               entrance: CONTENT[langRef.current].cover.title,
               streetOnly: new URLSearchParams(location.search).has('poster'),
             });

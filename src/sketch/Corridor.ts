@@ -15,7 +15,9 @@ export interface CorridorCallbacks {
   onOffice?(inside: boolean): void;
 }
 export interface CorridorOptions {
-  /** Text of the sign over the front door. */
+  /** Main line of the sign over the front door. */
+  name?: string;
+  /** Smaller line under the name. */
   entrance?: string;
   /** Never build the inside on its own (capturing the poster, which only shows the street). */
   streetOnly?: boolean;
@@ -121,6 +123,7 @@ export class Corridor {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly entranceLeaves: THREE.Object3D[] = [];
   private entranceSignMat: THREE.MeshBasicMaterial | null = null;
+  private readonly entranceName: string;
   private entranceLabel: string;
   /** Resolves once every drawing of the street is on the GPU. */
   readonly streetReady: Promise<unknown>;
@@ -183,6 +186,7 @@ export class Corridor {
   constructor(host: HTMLElement, doors: DoorDef[], cb: CorridorCallbacks, opts: CorridorOptions = {}) {
     this.host = host;
     this.cb = cb;
+    this.entranceName = opts.name ?? 'Edwin Villalta';
     this.entranceLabel = opts.entrance ?? 'Portfolio';
     this.reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -332,7 +336,7 @@ export class Corridor {
   setEntranceLabel(label: string): void {
     this.entranceLabel = label;
     if (!this.entranceSignMat) return;
-    this.swapMap(this.entranceSignMat, this.tex('sign', label, 400));
+    this.swapMap(this.entranceSignMat, this.tex('sign', this.entranceName, 400, label));
   }
 
   focusDoor(id: RoomId): void {
@@ -631,8 +635,8 @@ export class Corridor {
     put(new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.48), this.basic(this.tex('intercom'))), 1.4, 1.5, BACK_Z + 0.022);
 
     // the sign on the wall above the canopy
-    this.entranceSignMat = this.basic(this.tex('sign', this.entranceLabel, 400), cut);
-    put(new THREE.Mesh(new THREE.PlaneGeometry(3.8, 1.9), this.entranceSignMat), 0, 4.75, BACK_Z + 0.14);
+    this.entranceSignMat = this.basic(this.tex('sign', this.entranceName, 400, this.entranceLabel), cut);
+    put(new THREE.Mesh(new THREE.PlaneGeometry(4.6, 2.3), this.entranceSignMat), 0, 4.9, BACK_Z + 0.14);
 
     // glass double doors, opening inwards
     for (const sgn of [-1, 1] as const) {

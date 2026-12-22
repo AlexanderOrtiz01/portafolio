@@ -759,7 +759,7 @@ export function doorFrameTexture(seed = 7): THREE.CanvasTexture {
 }
 
 /** A hanging cream board with the label written on it, 1024×512 with transparent margins. */
-export function signTexture(label: string, seed = 3): THREE.CanvasTexture {
+export function signTexture(label: string, seed = 3, sub = ''): THREE.CanvasTexture {
   const W = 1024;
   const H = 512;
   const rng = seeded(seed);
@@ -836,7 +836,8 @@ export function signTexture(label: string, seed = 3): THREE.CanvasTexture {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const tx = W / 2;
-  const ty = by + bh / 2 - 6;
+  // with a second line, the label moves up and the smaller text sits under the underline
+  const ty = by + bh / 2 - (sub ? 32 : 6);
   const tw = Math.min(ctx.measureText(text).width, bw - 130);
   // coloured-pencil underline, under the letters
   for (let i = 0; i < 3; i++) {
@@ -855,6 +856,11 @@ export function signTexture(label: string, seed = 3): THREE.CanvasTexture {
   ctx.lineWidth = 1.2;
   ctx.strokeStyle = `rgba(${GRAPHITE},0.4)`;
   ctx.strokeText(text, tx - 1, ty - 1);
+  if (sub) {
+    ctx.font = `700 64px ${SIGN_FONT}`;
+    ctx.fillStyle = `rgba(${GRAPHITE},0.72)`;
+    ctx.fillText(sub, tx, by + bh - 66);
+  }
   return toTexture(c);
 }
 
