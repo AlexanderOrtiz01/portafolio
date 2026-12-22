@@ -1,10 +1,5 @@
 import {
-  brickTexture,
-  ceilingTexture,
   doodleTexture,
-  doorFrameTexture,
-  doorTexture,
-  floorTexture,
   framedSketchTexture,
   glowTexture,
   signTexture,
@@ -12,7 +7,6 @@ import {
 import {
   cloudTexture,
   groundTexture,
-  railingTexture,
   skylineTexture,
   sunTexture,
   treeTexture,
@@ -26,14 +20,15 @@ import {
   stuccoTexture,
 } from './building';
 import { concreteTexture, flowersTexture, paverTexture, potTexture, shrubsTexture } from './garden';
-import { officePropTexture, officeWallTexture, terminalTexture } from './office';
+import { ceilingTexture, doorFrameTexture, doorLeafTexture, floorTileTexture, runnerTexture } from './interior';
+import { officePropTexture, terminalTexture } from './office';
 
 /** Every texture the sketch world draws, by name, so the worker and the page can ask for them alike. */
 export const GENERATORS = {
-  brick: brickTexture,
-  floor: floorTexture,
+  floorTile: floorTileTexture,
+  runner: runnerTexture,
   ceiling: ceilingTexture,
-  door: doorTexture,
+  doorLeaf: doorLeafTexture,
   doorFrame: doorFrameTexture,
   sign: signTexture,
   doodle: doodleTexture,
@@ -41,11 +36,9 @@ export const GENERATORS = {
   glow: glowTexture,
   ground: groundTexture,
   tree: treeTexture,
-  railing: railingTexture,
   skyline: skylineTexture,
   cloud: cloudTexture,
   sun: sunTexture,
-  officeWall: officeWallTexture,
   terminal: terminalTexture,
   prop: officePropTexture,
   stucco: stuccoTexture,

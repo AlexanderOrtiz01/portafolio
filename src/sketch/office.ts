@@ -2,7 +2,6 @@ import type * as THREE from 'three';
 import {
   PAL,
   GRAPHITE,
-  colourPencil,
   crossHatch,
   hatch,
   makeCanvas,
@@ -18,21 +17,6 @@ import {
   type Ctx,
   type Rng,
 } from './textures';
-
-/** Tileable office wall: pale sage paper with faint pencilled wallpaper stripes. */
-export function officeWallTexture(seed = 71): THREE.CanvasTexture {
-  const S = 512;
-  const rng = seeded(seed);
-  const { c, ctx } = makeCanvas(S, S);
-  paper(ctx, S, S, rng, '#e7e6d6');
-  ctx.fillStyle = `rgba(${rgbStr(PAL.sage)},0.12)`;
-  ctx.fillRect(0, 0, S, S);
-  for (let x = 0; x < S; x += 64) {
-    pencilLine(ctx, rng, x + 32, -4, x + 32, S + 4, { alpha: 0.12, width: 1, jitter: 0.5, passes: 1 });
-    colourPencil(ctx, rng, x + 4, 0, 18, S, PAL.sage, 0.1, 7, Math.PI / 2.2);
-  }
-  return toTexture(c, true);
-}
 
 /** The monitor's screen: a dark terminal with a prompt and a few lines of output. */
 export function terminalTexture(seed = 72): THREE.CanvasTexture {

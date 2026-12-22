@@ -26,7 +26,7 @@ import {
 
 /**
  * Outdoor pieces for the sketch world: the street (ground, tree)
- * and the balcony behind each door (railing, skyline, clouds, sun). Graphite linework with
+ * and the balcony behind each door (skyline, clouds, sun). Graphite linework with
  * coloured pencil and watercolour on top, all drawn by code.
  */
 
@@ -203,55 +203,6 @@ export function treeTexture(seed = 73): THREE.CanvasTexture {
   ];
   for (const [x, y, r, col] of blobs) scribbleBlob(ctx, rng, x, y, r, 0.85, col);
   return toTexture(c);
-}
-
-/** Warm-white balustrade with blue shadow hatching, transparent gaps. 1024×256, repeat x. */
-export function railingTexture(seed = 83): THREE.CanvasTexture {
-  const W = 1024;
-  const H = 256;
-  const rng = seeded(seed);
-  const { c, ctx } = makeCanvas(W, H);
-  const blue = rgbStr(PAL.blue);
-  const rail = (y: number, h: number) => {
-    ctx.fillStyle = '#fbf4e4';
-    ctx.fillRect(0, y, W, h);
-    ctx.fillStyle = `rgba(${rgbStr(PAL.butter)},0.4)`;
-    ctx.fillRect(0, y, W, h * 0.4);
-    hatch(ctx, rng, 0, y + h * 0.5, W, h * 0.5, 0.2, 6, 0.4, blue);
-    pencilLine(ctx, rng, -8, y, W + 8, y, { alpha: 0.9, width: 2.6, overshoot: 0 });
-    pencilLine(ctx, rng, -8, y + h, W + 8, y + h, { alpha: 0.9, width: 2.6, overshoot: 0 });
-  };
-  rail(6, 26);
-  rail(H - 30, 24);
-  const n = 10;
-  for (let i = 0; i < n; i++) {
-    const cx = (i + 0.5) * (W / n);
-    const top = 32;
-    const bot = H - 30;
-    const baluster = () => {
-      ctx.beginPath();
-      ctx.moveTo(cx - 14, top);
-      ctx.quadraticCurveTo(cx - 30, (top + bot) / 2, cx - 12, bot);
-      ctx.lineTo(cx + 12, bot);
-      ctx.quadraticCurveTo(cx + 30, (top + bot) / 2, cx + 14, top);
-      ctx.closePath();
-    };
-    ctx.fillStyle = '#fbf4e4';
-    baluster();
-    ctx.fill();
-    ctx.save();
-    baluster();
-    ctx.clip();
-    tone(ctx, cx - 24, top, 48, bot - top, 'right', 0.45, blue);
-    hatch(ctx, rng, cx + 2, top, 24, bot - top, 1.2, 5, 0.45, blue);
-    ctx.restore();
-    baluster();
-    ctx.lineWidth = 2.2;
-    ctx.strokeStyle = `rgba(${GRAPHITE},0.85)`;
-    ctx.stroke();
-    sketchEllipse(ctx, rng, cx, (top + bot) / 2, 22, 8, { alpha: 0.55, width: 1.2, passes: 1 });
-  }
-  return toTexture(c, true);
 }
 
 /** City skyline in soft blue, lilac and peach washes with lit yellow windows. 2048×512, repeat x. */
