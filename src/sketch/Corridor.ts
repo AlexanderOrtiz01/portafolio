@@ -20,6 +20,10 @@ export interface CorridorCallbacks {
   onProgress?(t: number): void;
   /** The camera went into (true) or came back out of (false) the office at the end of the corridor. */
   onOffice?(inside: boolean): void;
+  /** The camera set off for a door. */
+  onWalk?(): void;
+  /** The next door ahead in the corridor changed; null outside and past the last one. */
+  onNear?(id: RoomId | null): void;
   /** A trophy of the education room was clicked. */
   onTrophy?(index: number): void;
 }
@@ -133,6 +137,22 @@ const DOOR_WAIT = 4;
 
 /** The page shows the scene after this many ms even if it is not complete (see SketchApp). */
 const LOADER_WAIT = 7500;
+
+/* fingers: how far a press may wander and still be a tap, how far around it a door is looked for, and
+   how long a flick keeps going (all in px or ms) */
+const TAP_SLOP = 12;
+const TAP_REACH = 26;
+const FLICK_MS = 280;
+/** Metres walked by a swipe over the whole height of the screen, and the least per pixel. */
+const SWIPE_WALK = 13;
+const DRAG_WALK = 0.015;
+/** How far a sideways swipe turns the head, on the street and in the corridor. */
+const GLANCE_OUT = 0.3;
+const GLANCE_IN = 1.25;
+/** Most the camera turns by itself towards the next door on a narrow screen. */
+const LEAN = 0.42;
+/** Closer than this a door ahead is out of view at the side, and the next one counts. */
+const DOOR_PAST = 1.5;
 
 type Mode = 'idle' | 'walking' | 'opening' | 'inside' | 'exiting';
 
@@ -329,6 +349,22 @@ export class Corridor {
   private dragX = 0;
   private dragY = 0;
   private dragDist = 0;
+  /** The finger or button being followed; others are ignored meanwhile. */
+  private pointerId: number | null = null;
+  /** The drag comes from a finger or a pen, not from a mouse. */
+  private touching = false;
+  /** This press only stops the glide, or has a second finger: letting go opens nothing. */
+  private noTap = false;
+  /** What was left of the glide the finger stopped; a swipe the same way takes it up again. */
+  private rest = 0;
+  /** What a finger's drag does, settled by its first few pixels. */
+  private axis: 'walk' | 'look' | null = null;
+  /** Speed of the finger up or down the screen, px/ms, and when it last moved. */
+  private flick = 0;
+  private flickAt = 0;
+  /** How far the visitor has turned their head with a sideways swipe; walking on undoes it. */
+  private glance = 0;
+  private near: Door | null = null;
   private downX = 0;
   private downY = 0;
 
@@ -1236,6 +1272,8 @@ export class Corridor {
     this.nextDoor = null;
     const d = this.doors.find((x) => x.def.id === id);
     if (!d) return;
+    this.glance = 0;
+    this.cb.onWalk?.();
     const token = ++this.seq;
 
     if (this.mode === 'inside' && this.officeIn) {
@@ -1446,6 +1484,40 @@ export class Corridor {
     this.cb.onHover?.(d ? d.def.id : null);
   }
 
+  /** The same for a fingertip: when it lands just beside something, that is what it meant. */
+  private pickNear(): Door | 'entrance' | 'office' | null {
+    const x = this.ndc.x;
+    const y = this.ndc.y;
+    const dx = (TAP_REACH * 2) / Math.max(1, this.host.clientWidth);
+    const dy = (TAP_REACH * 2) / Math.max(1, this.host.clientHeight);
+    let hit = this.pick();
+    for (const [i, j] of [[-1, 0], [1, 0], [0, 1], [0, -1]]) {
+      if (hit) break;
+      this.ndc.set(x + i * dx, y + j * dy);
+      hit = this.pick();
+    }
+    this.ndc.set(x, y);
+    return hit;
+  }
+
+  /** The next door ahead of the camera, once inside. */
+  private doorAhead(): Door | null {
+    if (this.z > BACK_Z - 0.5) return null;
+    let best: Door | null = null;
+    for (const d of this.doors) if (this.z - d.z > DOOR_PAST && (!best || d.z > best.z)) best = d;
+    return best;
+  }
+
+  /** On a narrow screen the doors slip out at the sides: turn a little towards the next one, and back once past it. */
+  private lean(d: Door | null): number {
+    if (!d || this.reduced || this.camera.aspect >= 1) return 0;
+    const ahead = this.z - d.z;
+    const k = clamp((4.6 - ahead) / 2, 0, 1) * clamp((ahead - DOOR_PAST) / 0.8, 0, 1);
+    const half = Math.atan(Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.aspect);
+    const over = clamp(Math.atan2(W / 2, ahead) - half * 0.55, 0, LEAN);
+    return -d.side * over * easeInOut(k);
+  }
+
   /** What is under the pointer: a corridor door, the front door, or nothing. */
   private pick(): Door | 'entrance' | 'office' | null {
     const outside = this.camera.position.z > BACK_Z;
@@ -1515,6 +1587,7 @@ export class Corridor {
     void this.warm(room);
     const token = ++this.seq;
     this.mode = 'walking';
+    this.glance = 0;
     this.setHovered(null);
     const stopZ = this.endZ + 1.7;
     const fromZ = this.camera.position.z;
@@ -1843,20 +1916,32 @@ export class Corridor {
     if (this.mode === 'idle') {
       const prev = this.z;
       this.settle(this.targetZ, this.z);
-      this.z += (this.targetZ - this.z) * (1 - Math.exp(-dt * 6));
+      // under a finger the corridor sticks to it; let go, it glides to a stop
+      const held = this.touching && this.dragging;
+      this.z += (this.targetZ - this.z) * (1 - Math.exp(-dt * (held ? 14 : 6)));
       this.walked += Math.abs(this.z - prev);
+      if (!held || this.axis === 'walk') this.glance *= Math.exp(-Math.abs(this.z - prev) * 1.2);
+      const near = this.doorAhead();
+      if (near !== this.near) {
+        this.near = near;
+        this.cb.onNear?.(near ? near.def.id : null);
+      }
       this.camera.position.set(0, EYE + this.bob(), this.z);
       const look = this.reduced ? 0.4 : 1;
-      const yawT = this.pointerInside ? -this.ndc.x * 0.18 * look : 0;
-      const pitchT = this.pointerInside ? this.ndc.y * 0.08 * look : 0;
-      const k = 1 - Math.exp(-dt * 4);
+      const sway = this.pointerInside && !this.touching;
+      const most = this.z > BACK_Z ? GLANCE_OUT : GLANCE_IN;
+      this.glance = clamp(this.glance, -most, most);
+      const turned = Math.min(1, Math.abs(this.glance) / 0.3);
+      const yawT = (sway ? -this.ndc.x * 0.18 * look : 0) + this.glance + this.lean(near) * (1 - turned);
+      const pitchT = sway ? this.ndc.y * 0.08 * look : 0;
+      const k = 1 - Math.exp(-dt * (this.axis === 'look' ? 14 : 4));
       this.settle(yawT, this.yaw);
       this.settle(pitchT, this.pitch);
       this.yaw += (yawT - this.yaw) * k;
       this.pitch += (pitchT - this.pitch) * k;
       this.reportProgress(this.z);
       // raycast only when the pointer or the camera moved
-      if (this.pointerMoved || this.busy) this.setHovered(this.pointerInside && !this.dragging ? this.pick() : null);
+      if (this.pointerMoved || this.busy) this.setHovered(this.pointerInside && !this.dragging && !this.touching ? this.pick() : null);
       this.pointerMoved = false;
     }
 
@@ -1877,7 +1962,7 @@ export class Corridor {
         this.pointerMoved = false;
       }
       // in a room: look around a little with the pointer
-      const sway = this.pointerInside && !this.closeTo;
+      const sway = this.pointerInside && !this.touching && !this.closeTo;
       const yawT = this.officeIn ? this.gaze.yaw : sway ? -this.ndc.x * 0.12 : 0;
       const pitchT = this.officeIn ? this.gaze.pitch : this.closeTo === 'book' ? BOOK_PITCH : sway ? this.ndc.y * 0.05 : 0;
       const k = 1 - Math.exp(-dt * (this.officeIn ? 12 : 3));
@@ -1928,6 +2013,7 @@ export class Corridor {
     }
     // the front doors hide the corridor until they move
     this.inside.visible = this.entranceOpen > 1e-3 || this.hoverEntrance || this.camera.position.z < BACK_Z;
+    this.setLens();
     this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
     if (this.active === this.scene) {
       for (const p of this.pots) p.rotation.y = this.yaw;
@@ -2030,8 +2116,23 @@ export class Corridor {
     this.portalRT.setSize(this.bufSize.x, this.bufSize.y);
     this.renderer.initRenderTarget(this.portalRT);
     this.camera.aspect = w / h;
-    // keep the doors in view on tall, narrow screens
-    this.camera.fov = w / h < 0.8 ? 74 : 62;
+    this.camera.fov = 0;
+    this.setLens();
+  }
+
+  /**
+   * The angle of view. The street keeps the one its poster was drawn with. Inside, tall screens see a
+   * little less floor and ceiling and phones on their side come closer, or the doors would be tiny.
+   * Where the page is laid over the scene (LAPTOP_VIEW, BOARD_VIEW) it must stay at 62.
+   */
+  private setLens(): void {
+    const aspect = this.camera.aspect;
+    const street = aspect < 0.8 ? 74 : 62;
+    const inside = aspect < 0.8 ? 68 : aspect > 1 && this.host.clientHeight < 480 ? 46 : 62;
+    const k = this.active === this.scene ? clamp((ENT_FAR - this.camera.position.z) / (ENT_FAR - START_Z), 0, 1) : 1;
+    const fov = lerp(street, inside, k * k * (3 - 2 * k));
+    if (Math.abs(fov - this.camera.fov) < 1e-3) return;
+    this.camera.fov = fov;
     this.camera.updateProjectionMatrix();
   }
 
@@ -2062,7 +2163,21 @@ export class Corridor {
   };
 
   private onDown = (e: PointerEvent): void => {
+    if (this.dragging && e.pointerId !== this.pointerId) {
+      // a second finger: whatever this is, it is not a tap
+      this.noTap = true;
+      return;
+    }
     this.ensureInterior();
+    this.pointerId = e.pointerId;
+    this.touching = e.pointerType !== 'mouse';
+    this.axis = null;
+    this.flick = 0;
+    this.flickAt = e.timeStamp;
+    // a finger on a gliding corridor stops it
+    this.rest = this.touching && this.mode === 'idle' ? this.targetZ - this.z : 0;
+    this.targetZ -= this.rest;
+    this.noTap = Math.abs(this.rest) > 0.25;
     this.pointerInside = true;
     this.setNdc(e);
     this.dragging = true;
@@ -2079,6 +2194,8 @@ export class Corridor {
   };
 
   private onMove = (e: PointerEvent): void => {
+    if (this.dragging && e.pointerId !== this.pointerId) return;
+    if (!this.dragging) this.touching = e.pointerType !== 'mouse';
     this.pointerInside = true;
     this.pointerMoved = true;
     if (e.pointerType === 'mouse' || !this.dragging) this.setNdc(e);
@@ -2088,7 +2205,8 @@ export class Corridor {
     this.dragX = e.clientX;
     this.dragY = e.clientY;
     this.dragDist = Math.max(this.dragDist, Math.hypot(e.clientX - this.downX, e.clientY - this.downY));
-    if (this.mode === 'idle' && this.dragDist > 6) this.move(dy * 0.015);
+    if (this.mode === 'idle' && !this.touching && this.dragDist > 6) this.move(dy * DRAG_WALK);
+    if (this.mode === 'idle' && this.touching) this.swipe(e, dx, dy);
     if (this.mode === 'inside' && this.officeIn) {
       // the void follows the finger: a drag across a wide window turns about half way round
       const k = 3.2 / Math.max(600, this.canvas.clientWidth);
@@ -2096,8 +2214,38 @@ export class Corridor {
     }
   };
 
+  /** A finger walks up and down, or turns the head sideways. */
+  private swipe(e: PointerEvent, dx: number, dy: number): void {
+    if (!this.axis) {
+      if (this.dragDist < TAP_SLOP) return;
+      this.axis = Math.abs(e.clientX - this.downX) > Math.abs(e.clientY - this.downY) * 1.2 ? 'look' : 'walk';
+      if (this.axis === 'walk' && this.rest * dy > 0) this.move(this.rest);
+    }
+    if (this.axis === 'look') {
+      this.glance += (dx * 2.2) / Math.max(360, this.canvas.clientWidth);
+      this.invalidate();
+      return;
+    }
+    const ms = Math.max(1, e.timeStamp - this.flickAt);
+    this.flick = lerp(dy / ms, this.flick, Math.exp(-ms / 40));
+    this.flickAt = e.timeStamp;
+    this.move(dy * this.stride());
+  }
+
+  /** Metres per pixel of a finger's swipe. */
+  private stride(): number {
+    return Math.max(DRAG_WALK, SWIPE_WALK / Math.max(1, this.canvas.clientHeight));
+  }
+
   private onUp = (e: PointerEvent): void => {
-    const wasClick = this.dragging && this.dragDist < 6;
+    if (e.pointerId !== this.pointerId) return;
+    const wasClick = this.dragging && !this.noTap && this.dragDist < (this.touching ? TAP_SLOP : 6);
+    // a flick carries on, unless the finger had come to rest
+    if (this.mode === 'idle' && this.axis === 'walk' && !this.reduced && e.timeStamp - this.flickAt < 60) {
+      this.move(clamp(this.flick * FLICK_MS * this.stride(), -5, 5));
+    }
+    this.axis = null;
+    this.pointerId = null;
     this.dragging = false;
     try {
       this.canvas.releasePointerCapture(e.pointerId);
@@ -2115,14 +2263,18 @@ export class Corridor {
     }
     if (!wasClick || this.mode !== 'idle') return;
     this.setNdc(e);
-    const d = this.pick();
+    const d = this.touching ? this.pickNear() : this.pick();
     if (d === 'entrance') this.enter();
     else if (d === 'office') void this.goOffice();
     else if (d) this.focusDoor(d.def.id);
   };
 
-  private onCancel = (): void => {
+  private onCancel = (e: PointerEvent): void => {
+    if (e.pointerId !== this.pointerId) return;
     this.dragging = false;
+    this.pointerId = null;
+    this.axis = null;
+    if (this.touching) this.pointerInside = false;
   };
 
   private onLeave = (e: PointerEvent): void => {

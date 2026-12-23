@@ -2360,3 +2360,196 @@ body {
     font-size: 0.56rem;
   }
 }
+
+/* ================================================================== */
+/* Phones and tablets                                                  */
+/* ================================================================== */
+
+/* Nothing on the scene pulls the page down, gets selected or flashes under a finger. */
+html,
+body {
+  overscroll-behavior: none;
+}
+
+.sketch-canvas {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Clear of the notch and of the home bar. */
+.sk-top {
+  padding: calc(1rem + env(safe-area-inset-top)) max(clamp(1rem, 3vw, 2.25rem), env(safe-area-inset-right)) 1rem
+    max(clamp(1rem, 3vw, 2.25rem), env(safe-area-inset-left));
+}
+
+.sk-progress {
+  bottom: calc(1.1rem + env(safe-area-inset-bottom));
+}
+
+/* On the page rather than across its edge, where it was cut in half. */
+.sk-room-tag {
+  top: 0.7rem;
+  transform: translateX(-50%) rotate(-2deg);
+}
+
+/* The button for the next door, where the hint was. */
+.sk-go {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: auto;
+  min-height: 52px;
+  padding: 0.3rem 1.3rem;
+  font-size: 1rem;
+  color: var(--graphite);
+  white-space: nowrap;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sk-go strong {
+  font-size: 1.6rem;
+  line-height: 1;
+}
+
+.sk-go svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sk-go:active {
+  transform: translateX(-50%) scale(0.97);
+}
+
+@media (pointer: coarse) {
+  .sk-hint {
+    bottom: calc(2.2rem + env(safe-area-inset-bottom));
+    width: auto;
+    max-width: calc(100% - 2rem);
+  }
+
+  p.sk-hint {
+    width: max-content;
+    font-size: 0.95rem;
+  }
+
+  /* room for a fingertip */
+  .sk-menu-btn,
+  .sk-door-menu button {
+    min-height: 44px;
+  }
+
+  .sk-lang button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* The open page takes the screen; a strip of its room stays in sight above it. */
+@media (max-width: 860px) {
+  .sk-app[data-room] .sk-top {
+    opacity: 0;
+    visibility: hidden;
+  }
+
+  .sk-door-menu {
+    min-width: 12rem;
+  }
+
+  .sk-door-menu button {
+    font-size: 1.4rem;
+  }
+
+  .sk-page {
+    max-height: 90%;
+    padding-bottom: calc(2.5rem + env(safe-area-inset-bottom));
+  }
+
+}
+
+@media (max-width: 520px) {
+  .sk-page {
+    padding-top: 3.2rem;
+  }
+}
+
+/* A phone on its side: the page uses the whole height, with the room beside it. */
+@media (orientation: landscape) and (max-height: 479px) {
+  .sk-app[data-room] .sk-top {
+    opacity: 0;
+    visibility: hidden;
+  }
+
+  .sk-top {
+    padding-top: calc(0.5rem + env(safe-area-inset-top));
+    padding-bottom: 0.6rem;
+  }
+
+  .sk-role {
+    display: none;
+  }
+
+  .sk-hint {
+    bottom: calc(1.6rem + env(safe-area-inset-bottom));
+  }
+
+  .sk-go {
+    min-height: 46px;
+  }
+
+  .sk-progress {
+    bottom: calc(0.6rem + env(safe-area-inset-bottom));
+  }
+
+  .sk-room {
+    place-items: stretch end;
+    padding: 0;
+  }
+
+  .sk-page {
+    width: 80%;
+    height: 100%;
+    max-height: none;
+    padding: 1.8rem calc(1.6rem + env(safe-area-inset-right)) calc(1.8rem + env(safe-area-inset-bottom)) 2.6rem;
+  }
+
+  .sk-gallery {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  /* five doors, one row */
+  .sk-door-menu[data-open='true'] {
+    flex-direction: row;
+  }
+
+  .sk-door-menu button {
+    white-space: nowrap;
+  }
+}
+
+/* The narrowest phones: the name stays on one line beside the buttons. */
+.sk-name {
+  white-space: nowrap;
+}
+
+@media (max-width: 400px) {
+  .sk-top,
+  .sk-nav {
+    gap: 0.5rem;
+  }
+
+  .sk-name {
+    font-size: 1.45rem;
+  }
+
+  .sk-menu-btn {
+    padding-inline: 0.8rem;
+  }
+}

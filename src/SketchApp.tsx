@@ -27,6 +27,10 @@ const DOOR_LABELS: Record<Lang, Record<RoomId, string>> = {
 
 const UI_TEXT: Record<Lang, {
   hint: string;
+  /** The same on a touch screen, and what its button for the next door says. */
+  hintTouch: string;
+  officeTouch: string;
+  goIn: string;
   office: string;
   /** On the post-it in the void behind the last door. */
   note: string;
@@ -52,6 +56,9 @@ const UI_TEXT: Record<Lang, {
 }> = {
   es: {
     hint: 'Desplázate para caminar por el pasillo · haz clic en una puerta',
+    hintTouch: 'Desliza hacia arriba para caminar · toca una puerta',
+    officeTouch: 'Desliza para mirar alrededor · toca para volver',
+    goIn: 'Entrar a',
     note: 'Cuarto en desarrollo, en pausa hasta ser aceptado en un puesto laboral',
     office: 'Arrastra o usa las flechas para mirar alrededor. Haz clic o pulsa Esc para volver al pasillo',
     doors: 'Puertas',
@@ -69,13 +76,16 @@ const UI_TEXT: Record<Lang, {
     play: 'Reproducir la presentación',
     pause: 'Pausar la presentación',
     studies: 'ESTUDIOS',
-    trophyHint: 'Haz clic en un trofeo para verlo de cerca',
+    trophyHint: 'Elige un trofeo para verlo de cerca',
     prevTrophy: 'Trofeo anterior',
     nextTrophy: 'Trofeo siguiente',
     allTrophies: 'Ver todos los trofeos',
   },
   en: {
     hint: 'Scroll to walk down the hallway · click a door',
+    hintTouch: 'Swipe up to walk · tap a door',
+    officeTouch: 'Swipe to look around · tap to go back',
+    goIn: 'Go into',
     note: 'Room in development, on hold until I land a job',
     office: 'Drag or use the arrow keys to look around. Click or press Esc to return to the hallway',
     doors: 'Doors',
@@ -93,7 +103,7 @@ const UI_TEXT: Record<Lang, {
     play: 'Play the presentation',
     pause: 'Pause the presentation',
     studies: 'STUDIES',
-    trophyHint: 'Click a trophy to see it up close',
+    trophyHint: 'Pick a trophy to see it up close',
     prevTrophy: 'Previous trophy',
     nextTrophy: 'Next trophy',
     allTrophies: 'See all the trophies',
@@ -113,6 +123,18 @@ const asList = (logo?: string | string[]) => (logo ? (Array.isArray(logo) ? logo
 
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+/** Fingers instead of a mouse: other words, and a button for the next door. Follows a tablet's mouse coming and going. */
+function useTouch(): boolean {
+  const [touch, setTouch] = useState(() => window.matchMedia('(pointer: coarse)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(pointer: coarse)');
+    const on = () => setTouch(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return touch;
+}
 
 /** The projects proper: the gallery's last card, about QA, has no logo and is not one. */
 function projectNames(lang: Lang): string[] {
@@ -686,6 +708,9 @@ export default function SketchApp() {
   const start3d = useRef<() => Promise<Corridor | null>>(() => Promise.resolve(null));
   const [room, setRoom] = useState<RoomId | null>(null);
   const [hover, setHover] = useState<RoomId | null>(null);
+  /** The next door ahead in the hallway. */
+  const [near, setNear] = useState<RoomId | null>(null);
+  const touch = useTouch();
   const [inOffice, setInOffice] = useState(false);
   /** The trophy the camera stands at in the education room; null for the whole row. */
   const [trophy, setTrophy] = useState<number | null>(null);
@@ -710,7 +735,6 @@ export default function SketchApp() {
   const walkTimer = useRef<number | null>(null);
   /** The room that is open or about to open, to ignore a second arrival for it. */
   const roomRef = useRef<RoomId | null>(null);
-  const hoverRef = useRef<RoomId | null>(null);
 
   const c = CONTENT[lang];
   const t = UI_TEXT[lang];
@@ -847,11 +871,6 @@ export default function SketchApp() {
     [openRoom, startWalking, mode],
   );
 
-  /** A click on the canvas while a door is under the pointer starts a walk. */
-  const onCanvasClick = useCallback(() => {
-    if (hoverRef.current && !roomRef.current) startWalking();
-  }, [startWalking]);
-
   // The 3D starts at mount, behind the pencil loader (index.html), which stays until
   // 'sk-scene-ready'. The static poster is only seen if the loader gives up waiting first.
   useEffect(() => {
@@ -872,10 +891,9 @@ export default function SketchApp() {
           try {
             const corridor = new Corridor(hostRef.current, doorDefs(langRef.current), {
               onEnter: (id) => openRoom(id, 120),
-              onHover: (id) => {
-                hoverRef.current = id;
-                setHover(id);
-              },
+              onHover: (id) => setHover(id),
+              onWalk: startWalking,
+              onNear: (id) => setNear(id),
               onProgress: (p) => {
                 progressValue.current = p;
                 paintProgress();
@@ -934,7 +952,7 @@ export default function SketchApp() {
       corridorRef.current?.dispose();
       corridorRef.current = null;
     };
-  }, [openRoom, paintProgress]);
+  }, [openRoom, paintProgress, startWalking]);
 
   // Once the 3D is in, the poster leaves: at once behind the loader, with a short fade if the
   // loader is already gone (it stopped waiting).
@@ -995,7 +1013,7 @@ export default function SketchApp() {
       <div
         ref={hostRef}
         className="sketch-canvas"
-        onClick={onCanvasClick}
+        onPointerDown={() => setMenuOpen(false)}
         role="img"
         aria-label={c.ui.canvasLabel}
         aria-hidden={room ? true : undefined}
@@ -1066,9 +1084,26 @@ export default function SketchApp() {
           <p role="status" style={{ position: 'absolute', width: 1, height: 1, margin: 0, overflow: 'hidden', clipPath: 'inset(50%)' }}>
             {inOffice ? t.note : ''}
           </p>
-          <p className="sk-hint" hidden={walking}>
-            {inOffice ? t.office : hover ? <strong className="sk-hand">{DOOR_LABELS[lang][hover]}</strong> : t.hint}
-          </p>
+          {touch && near && !inOffice ? (
+            <button type="button" className="sk-hint sk-go" data-door={near} hidden={walking} onClick={() => goToDoor(near)}>
+              {t.goIn} <strong className="sk-hand">{DOOR_LABELS[lang][near]}</strong>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 12 H19 M13 6 L19 12 L13 18" />
+              </svg>
+            </button>
+          ) : (
+            <p className="sk-hint" hidden={walking}>
+              {inOffice ? (
+                touch ? t.officeTouch : t.office
+              ) : hover ? (
+                <strong className="sk-hand">{DOOR_LABELS[lang][hover]}</strong>
+              ) : touch ? (
+                t.hintTouch
+              ) : (
+                t.hint
+              )}
+            </p>
+          )}
           <div
             ref={mountProgress}
             className="sk-progress"
