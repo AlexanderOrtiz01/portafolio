@@ -35,9 +35,6 @@ function noteIcon(ctx: Ctx, rng: Rng, name: string, x: number, y: number, s: num
   } else if (/hr/i.test(name)) {
     ring(0, -0.5, 0.42);
     line(-0.85, 0.95, -0.7, 0.35, -0.3, 0.1, 0.3, 0.1, 0.7, 0.35, 0.85, 0.95);
-  } else if (/eva/i.test(name)) {
-    ring(0, 0.4, 0.5, 0.42);
-    for (const [a, b] of [[-0.75, -0.1], [-0.28, -0.6], [0.28, -0.6], [0.75, -0.1]]) ring(a, b, 0.17, 0.23);
   } else if (/calidad|quality|qa/i.test(name)) {
     line(-0.9, -0.9, 0.9, -0.9, 0.9, 0.9, -0.9, 0.9, -0.9, -0.9);
     line(-0.5, 0, -0.1, 0.45, 0.6, -0.5);

@@ -238,24 +238,6 @@ const es: Content = {
       fig: 'Candidatos, coincidencias y bloques',
     },
     {
-      name: 'EvaApp',
-      logo: 'evaapp',
-      kind: 'Proyecto · App / Web',
-      kicker: 'PROYECTO',
-      when: 'APP / WEB',
-      title: 'EvaApp',
-      sub: 'Cuidadores locales para perros y gatos',
-      body:
-        'Plataforma que conecta a dueños de mascotas con cuidadores locales para perros y gatos.',
-      items: [
-        { text: 'Hospedaje y guardería.' },
-        { text: 'Paseos con cuidadores de la zona.' },
-        { text: 'Visitas a domicilio.' },
-      ],
-      stack: ['App móvil', 'Web', 'Marketplace'],
-      fig: 'Un paseo, de la reserva a la ruta',
-    },
-    {
       name: 'Calidad de software',
       kind: 'Experiencia · QA',
       kicker: 'EXPERIENCIA',
@@ -540,23 +522,6 @@ const en: Content = {
       fig: 'Candidates, matches and blocks',
     },
     {
-      name: 'EvaApp',
-      logo: 'evaapp',
-      kind: 'Project · App / Web',
-      kicker: 'PROJECT',
-      when: 'APP / WEB',
-      title: 'EvaApp',
-      sub: 'Local sitters for dogs and cats',
-      body: 'Platform that connects pet owners with local sitters for dogs and cats.',
-      items: [
-        { text: 'Boarding and day care.' },
-        { text: 'Walks with sitters nearby.' },
-        { text: 'Home visits.' },
-      ],
-      stack: ['Mobile app', 'Web', 'Marketplace'],
-      fig: 'A walk, from booking to route',
-    },
-    {
       name: 'Software quality',
       kind: 'Experience · QA',
       kicker: 'EXPERIENCE',
@@ -699,7 +664,6 @@ export const PLATFORMS: [string, string][] = [
   ['electrodte', 'ElectroDTE'],
   ['direct-english', 'Direct English'],
   ['magnetohr', 'MagnetoHR'],
-  ['evaapp', 'EvaApp'],
 ];
 
 /** Entries of the contents page, in book order; `spread` is where each one opens. */

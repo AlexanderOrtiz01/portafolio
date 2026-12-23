@@ -1830,7 +1830,7 @@ body {
 
   .sk-app[data-mode='3d'] .sk-page[data-room='projects'] .sk-gallery {
     flex: 1;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(3, 1fr);
     grid-auto-rows: 1fr;
     gap: 3.2vh 2.8vh;
     padding-top: 1vh;
