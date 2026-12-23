@@ -649,6 +649,7 @@ export const CONTENT: Record<Lang, Content> = { es, en };
 /** The platforms shown as a row of logos on the profile page: logo file and the name to fall back on. */
 export const PLATFORMS: [string, string][] = [
   ['qr-suite', 'QRSuite'],
+  ['kubo', 'Kubo'],
   ['electrodte', 'ElectroDTE'],
   ['direct-english', 'Direct English'],
   ['magnetohr', 'MagnetoHR'],
